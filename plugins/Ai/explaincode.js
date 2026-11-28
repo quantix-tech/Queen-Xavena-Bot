@@ -22,7 +22,7 @@ export default {
             return ctx.reply(`🤖 *Code Explainer*\n\nUsage: \`${prefix}explaincode <code>\`\nOr reply to a message with code and type \`${prefix}explaincode\``);
         }
 
-        await ctx.react('⏳');
+        
 
         try {
             const url = `https://prexzyapis.com/ai/explaincode?code=${encodeURIComponent(code)}&lang=en`;
@@ -32,10 +32,10 @@ export default {
             const result = res.data.result || res.data.explanation || res.data.message || JSON.stringify(res.data);
             
             await ctx.reply(`💻 *Code Explanation*\n\n${result}`);
-            await ctx.react('✅');
+        
         } catch (err) {
             console.error('[explaincode]', err.message);
-            await ctx.react('❌');
+         
             await ctx.reply(`❌ Failed to explain code: ${err.message}`);
         }
     }
