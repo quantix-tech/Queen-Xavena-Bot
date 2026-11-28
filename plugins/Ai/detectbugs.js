@@ -21,7 +21,7 @@ export default {
             return ctx.reply(`🐛 *Bug Detector*\n\nUsage: \`${prefix}detectbugs <code>\`\nOr reply to a message with code and type \`${prefix}detectbugs\``);
         }
 
-        await ctx.react('⏳');
+       
 
         try {
             const url = `https://prexzyapis.com/ai/detectbugs?code=${encodeURIComponent(code)}`;
@@ -30,10 +30,10 @@ export default {
             const result = res.data.result || res.data.bugs || res.data.message || JSON.stringify(res.data);
             
             await ctx.reply(`🐛 *Bug Report*\n\n${result}`);
-            await ctx.react('✅');
+          
         } catch (err) {
             console.error('[detectbugs]', err.message);
-            await ctx.react('❌');
+        
             await ctx.reply(`❌ Failed to analyze code: ${err.message}`);
         }
     }
