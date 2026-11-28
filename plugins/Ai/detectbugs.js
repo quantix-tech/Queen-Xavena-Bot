@@ -27,13 +27,30 @@ export default {
             const url = `https://prexzyapis.com/ai/detectbugs?code=${encodeURIComponent(code)}`;
             const res = await axios.get(url, { timeout: 30000 });
             
-            const result = res.data.result || res.data.bugs || res.data.message || JSON.stringify(res.data);
+            const data = res.data;
+            let result = '';
+
+            // FIX: Check for the specific API structure
+            if (data && data.status) {
+                if (data.explanation) {
+                    result += `📌 *${data.title || 'Bug Report'}*\n`;
+                    result += `📝 *Language:* ${data.language || 'Unknown'}\n\n`;
+                    result += `*Explanation:*\n${data.explanation}\n\n`;
+                    if (data.fixedCode) {
+                        result += `✅ *Fixed Code:*\n\`\`\`${data.language?.toLowerCase() || 'js'}\n${data.fixedCode}\n\`\`\``;
+                    }
+                } else {
+                    result = JSON.stringify(data, null, 2);
+                }
+            } else {
+                result = typeof data === 'string' ? data : (data.result || data.message || JSON.stringify(data));
+            }
             
             await ctx.reply(`🐛 *Bug Report*\n\n${result}`);
-          
+         
         } catch (err) {
             console.error('[detectbugs]', err.message);
-        
+           
             await ctx.reply(`❌ Failed to analyze code: ${err.message}`);
         }
     }
