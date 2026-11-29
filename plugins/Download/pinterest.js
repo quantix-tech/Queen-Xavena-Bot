@@ -5,7 +5,7 @@ export default {
     command: 'pinterest',
     aliases: ['pin', 'pindl'],
     description: 'Download Pinterest images or videos',
-    category: 'Download',
+    category: 'Downloader',
     ownerOnly: false,
     usage: 'pinterest <url>',
 
