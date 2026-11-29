@@ -5,7 +5,7 @@ export default {
     command: 'mediafire',
     aliases: ['mf', 'mfdl'],
     description: 'Download files from MediaFire',
-    category: 'Download',
+    category: 'Downloader',
     ownerOnly: false,
     usage: 'mediafire <url>',
 
