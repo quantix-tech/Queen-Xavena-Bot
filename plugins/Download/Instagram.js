@@ -5,7 +5,7 @@ export default {
     command: 'instagram',
     aliases: ['ig', 'igdl', 'reels'],
     description: 'Download Instagram media (Reels, Posts, IGTV)',
-    category: 'Download',
+    category: 'Downloader',
     ownerOnly: false,
     usage: 'instagram <url>',
 
