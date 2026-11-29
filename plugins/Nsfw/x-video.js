@@ -134,7 +134,7 @@ async function downloadWithRetries(url, referer) {
 export default {
     command: 'xvideos',
     aliases: ['xvideo', 'xv'],
-    description: 'Search and download videos through RapidAPI (18+)',
+    description: 'Search and download xxx videos(18+)',
     category: 'NSFW',
     ownerOnly: false,
     usage: 'xvideos <search text or video URL>',
