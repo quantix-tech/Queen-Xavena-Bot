@@ -5,7 +5,7 @@ export default {
     command: 'facebook',
     aliases: ['fb', 'fbdl'],
     description: 'Download Facebook videos',
-    category: 'Download',
+    category: 'Downloader',
     ownerOnly: false,
     usage: 'facebook <url>',
 
