@@ -5,7 +5,7 @@ export default {
     command: 'gitclone',
     aliases: ['github', 'ghdl'],
     description: 'Download a GitHub repository as a ZIP',
-    category: 'Download',
+    category: 'Downloader',
     ownerOnly: false,
     usage: 'gitclone <repo_url>',
 
