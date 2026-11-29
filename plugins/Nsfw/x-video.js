@@ -174,7 +174,7 @@ export default {
                                 video: buffer,
                                 mimetype: 'video/mp4',
                                 fileName: `${safeName}.mp4`,
-                                caption: `🔞 *${title}*\n\n👁️ ${result.views || 'Unknown'}\n⏱️ ${result.duration || 'Unknown'}\n🔗 ${result.videoLink}\n\n> QUEEN XAVENA • RapidAPI`,
+                                caption: `🔞 *${title}*\n\n👁️ ${result.views || 'Unknown'}\n⏱️ ${result.duration || 'Unknown'}\n🔗 ${result.videoLink}\n\n> QUEEN XAVENA`,
                             }, { quoted: m });
                             await ctx.react('✅');
                             return;
