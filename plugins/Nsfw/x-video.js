@@ -135,7 +135,7 @@ export default {
     command: 'xvideos',
     aliases: ['xvideo', 'xv'],
     description: 'Search and download videos through RapidAPI (18+)',
-    category: 'Nsfw',
+    category: 'Downloader',
     ownerOnly: false,
     usage: 'xvideos <search text or video URL>',
 
