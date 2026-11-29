@@ -5,7 +5,7 @@ export default {
     command: 'tiktok',
     aliases: ['tt'],
     description: 'Download TikTok videos without watermark',
-    category: 'Download',
+    category: 'Downloader',
     ownerOnly: false,
     usage: 'tiktok <url>',
 
