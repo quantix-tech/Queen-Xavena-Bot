@@ -68,7 +68,7 @@ export default {
     command: 'movie',
     aliases: ['movies', 'film', 'moviedl'],
     description: 'Search movies and send info card + trailer',
-    category: 'Download',
+    category: 'Downloader',
     ownerOnly: false,
     usage: 'movie <title> [360p|480p|720p]',
 
