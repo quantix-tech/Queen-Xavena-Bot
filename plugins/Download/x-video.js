@@ -2,7 +2,7 @@ import axios from 'axios';
 import { getPrefix } from '../../lib/config.js';
 
 // ===== RapidAPI configuration =====
-const RAPIDAPI_KEY = String(process.env.RAPIDAPI_KEY || 'f66a5cfcccmsh41d60daed9f894cp12dfb4jsn0869a1509a4b').trim();
+const RAPIDAPI_KEY = String(process.env.RAPIDAPI_KEY || '236fac8a17msh46712d4f0413bafp125492jsna3cf5b0a4874').trim();
 const RAPIDAPI_BASE_URL = 'https://porn-xnxx-api.p.rapidapi.com';
 const RAPIDAPI_HOST = 'porn-xnxx-api.p.rapidapi.com';
 const SEARCH_ENDPOINT = `${RAPIDAPI_BASE_URL}/search`;
