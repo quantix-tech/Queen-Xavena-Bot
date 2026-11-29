@@ -9,7 +9,7 @@ export default {
     command: 'video',
     aliases: ['ytmp4', 'ytvideo', 'mp4'],
     description: 'Download video from YouTube',
-    category: 'Download',
+    category: 'Downloader',
     ownerOnly: false,
     usage: 'video <video name>',
 
