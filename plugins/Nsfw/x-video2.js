@@ -137,7 +137,7 @@ export default {
     command: 'xvideos2',
     aliases: ['xnxx2', 'xv2'],
     description: 'Search XNXX by scraping, show preview, and send MP4 video (no API key)',
-    category: 'Downloader',
+    category: 'NSFW',
     ownerOnly: false,
     usage: 'xvideos2 <search>',
 
