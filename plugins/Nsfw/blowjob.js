@@ -4,7 +4,7 @@ import { sendAnimeNsfw } from '../../lib/animeNsfw.js';
 export default {
     command: 'blowjob',
     description: 'Send an Anime blowjob image',
-    category: 'Anime',
+    category: 'NSFW',
     ownerOnly: false,
     usage: 'blowjob',
 
