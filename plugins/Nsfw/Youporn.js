@@ -138,7 +138,7 @@ export default {
             } catch (e) {
                 console.error('[youporn]', e.message);
                 await ctx.react('❌');
-                return ctx.reply(`🚫 *YOUPORN ERROR*\n\n${e.message}\n\nIf 403, your panel IP is blocked. Try different host / proxy.`);
+                return ctx.reply(`🚫 *YOUPORN ERROR*\n\n${e.message}`);
             }
         }
 
