@@ -48,9 +48,33 @@ async function searchPornhub(query) {
     return results;
 }
 
+// Get yt-dlp binary - auto-download if missing
+async function getYtDlp() {
+    const localPath = path.join(process.cwd(), 'yt-dlp');
+    const localExe = process.platform === 'win32' ? localPath + '.exe' : localPath;
+
+    // 1. If we already downloaded it before, use it
+    if (fs.existsSync(localExe)) {
+        return new YTDlpWrap(localExe);
+    }
+
+    // 2. Try system yt-dlp
+    const sys = new YTDlpWrap();
+    try {
+        await sys.getVersion();
+        return sys;
+    } catch (_) {}
+
+    // 3. Download from Github automatically
+    console.log('[pornhub] yt-dlp not found, downloading...');
+    await YTDlpWrap.downloadFromGithub(localExe);
+    console.log('[pornhub] yt-dlp downloaded to', localExe);
+    return new YTDlpWrap(localExe);
+}
+
 // 2. DOWNLOAD - via yt-dlp-wrap
 async function downloadWithYtDlp(pageUrl) {
-    const ytDlpWrap = new YTDlpWrap();
+    const ytDlpWrap = await getYtDlp();
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qx-ph-'));
     const outTemplate = path.join(tmp, '%(title)s.%(ext)s');
 
@@ -121,8 +145,8 @@ async function downloadWithYtDlp(pageUrl) {
 export default {
     command: 'pornhub',
     aliases: ['ph', 'phdl', 'porn'],
-    description: 'Search / download Pornhub video (yt-dlp-wrap)',
-    category: 'Downloader',
+    description: 'Search / download Pornhub video',
+    category: 'NSFW',
     ownerOnly: false,
     usage: 'pornhub <link> | pornhub <search query>',
 
