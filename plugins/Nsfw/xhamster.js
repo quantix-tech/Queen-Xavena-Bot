@@ -150,7 +150,7 @@ export default {
             } catch (e) {
                 console.error('[xhamster]', e.message);
                 await ctx.react('❌');
-                return ctx.reply(`🚫 *XHAMSTER ERROR*\n\n${e.message}\n\nIf 403 / Cloudflare, your panel IP is blocked. Try different host / proxy.`);
+                return ctx.reply(`🚫 *XHAMSTER ERROR*\n\n${e.message}`);
             }
         }
 
