@@ -4,7 +4,7 @@ import path from 'path';
 import axios from 'axios';
 import * as cheerio from 'cheerio';
 import pkg from 'yt-dlp-wrap';
-const { YTDlpWrap } = pkg;
+const YTDlpWrap = pkg.default || pkg.YTDlpWrap || pkg;
 import { getPrefix } from '../../lib/config.js';
 
 const MAX_VIDEO_BYTES = 95 * 1024 * 1024;
@@ -24,7 +24,7 @@ function cleanTitle(t) {
         .trim().slice(0, 80) || 'pornhub';
 }
 
-// 1. SEARCH - still scraping, search works fine
+// 1. SEARCH
 async function searchPornhub(query) {
     const url = `https://www.pornhub.com/video/search?search=${encodeURIComponent(query)}`;
     const { data: html } = await axios.get(url, { headers: HEADERS, timeout: 20000, maxRedirects: 10 });
@@ -122,7 +122,7 @@ export default {
     command: 'pornhub',
     aliases: ['ph', 'phdl', 'porn'],
     description: 'Search / download Pornhub video (yt-dlp-wrap)',
-    category: 'NSFW',
+    category: 'Downloader',
     ownerOnly: false,
     usage: 'pornhub <link> | pornhub <search query>',
 
@@ -150,7 +150,7 @@ export default {
             } catch (e) {
                 console.error('[pornhub]', e.message);
                 await ctx.react('❌');
-                return ctx.reply(`🚫 *PORNHUB ERROR*\n\n${e.message}\n\nIf yt-dlp says 403 / bot check, your panel IP is blocked. Try different host / proxy.`);
+                return ctx.reply(`🚫 *PORNHUB ERROR*\n\n${e.message}`);
             }
         }
 
