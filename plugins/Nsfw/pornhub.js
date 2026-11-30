@@ -128,7 +128,7 @@ export default {
             } catch (e) {
                 console.error('[pornhub]', e.message);
                 await ctx.react('❌');
-                return ctx.reply(`🚫 *PORNHUB ERROR*\n\n${e.message}\n\nIf 403, your panel IP is blocked. Try on different host / proxy.`);
+                return ctx.reply(`🚫 *PORNHUB ERROR*\n\n${e.message}`);
             }
         }
 
