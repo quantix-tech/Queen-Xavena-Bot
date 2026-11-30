@@ -3,7 +3,8 @@ import os from 'os';
 import path from 'path';
 import axios from 'axios';
 import * as cheerio from 'cheerio';
-import { YTDlpWrap } from 'yt-dlp-wrap';
+import pkg from 'yt-dlp-wrap';
+const { YTDlpWrap } = pkg;
 import { getPrefix } from '../../lib/config.js';
 
 const MAX_VIDEO_BYTES = 95 * 1024 * 1024;
