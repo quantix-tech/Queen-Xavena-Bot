@@ -5,7 +5,7 @@ import axios from 'axios';
 import * as cheerio from 'cheerio';
 import { getPrefix } from '../../lib/config.js';
 
-const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 95 * 1024 * 1024;
 
 const HEADERS = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -29,58 +29,101 @@ async function searchXnxx(query) {
     const $ = cheerio.load(html);
     const results = [];
 
-    $('.thumb-block').each((_, el) => {
+    $('div.mozaique a, a[href*="/video-"]').each((_, el) => {
         if (results.length >= 10) return;
-        const a = $(el).find('a[href*="/video-"]').first();
+        const a = $(el);
         const href = a.attr('href');
-        const title = a.attr('title') || a.find('span').text().trim() || $(el).find('.thumb-under a').text().trim();
-        const duration = $(el).find('.duration').text().trim();
-        if (href && title) {
-            results.push({
-                title: title.trim(),
-                duration,
-                url: href.startsWith('http') ? href : `https://www.xnxx.com${href}`
-            });
+        if (!href || !href.includes('/video-')) return;
+        if (href.includes('/search') || href.includes('/tags')) return;
+
+        const title = a.attr('title') || a.find('.thumb-under p').text().trim() || a.text().trim();
+        const duration = a.closest('div').find('.thumb-under .metadata, .duration').text().trim();
+        if (href && title && title.length > 3) {
+            const full = href.startsWith('http') ? href : `https://www.xnxx.com${href}`;
+            if (!results.some(r => r.url === full)) {
+                results.push({ title: title.trim().slice(0, 80), duration, url: full });
+            }
         }
     });
+
+    if (!results.length) {
+        const seen = new Set();
+        $('a[href*="/video-"]').each((_, el) => {
+            if (results.length >= 10) return;
+            const href = $(el).attr('href') || '';
+            const title = $(el).attr('title') || $(el).text().trim();
+            if (title && title.length > 5 && !seen.has(href)) {
+                seen.add(href);
+                results.push({ title: title.slice(0, 80), duration: '', url: href.startsWith('http') ? href : `https://www.xnxx.com${href}` });
+            }
+        });
+    }
     return results;
 }
 
-// 2. DOWNLOAD
+// 2. DOWNLOAD - LOW FIRST + SIZE CHECK
 async function getVideoBuffer(pageUrl) {
     const { data: html } = await axios.get(pageUrl, { headers: HEADERS, timeout: 25000, maxRedirects: 10 });
     const text = typeof html === 'string' ? html : '';
 
-    const urls = [];
-    const push = (u) => {
-        if (!u) return;
+    let lowUrl = '', highUrl = '';
+    let m;
+
+    // XNXX player: setVideoUrlLow('...'), setVideoUrlHigh('...')
+    const reLow = /setVideoUrlLow\s*\(\s*['"]([^'"]+)['"]/g;
+    while ((m = reLow.exec(text)) !== null) lowUrl = m[1];
+    const reHigh = /setVideoUrlHigh\s*\(\s*['"]([^'"]+)['"]/g;
+    while ((m = reHigh.exec(text)) !== null) highUrl = m[1];
+
+    const clean = (u) => {
+        if (!u) return '';
         u = u.replace(/\\\//g, '/').replace(/\\u0026/g, '&').replace(/\\/g, '');
         if (u.startsWith('//')) u = 'https:' + u;
-        if (!/^https?:\/\//i.test(u)) return;
-        if (!urls.includes(u)) urls.push(u);
+        return u;
     };
+    lowUrl = clean(lowUrl);
+    highUrl = clean(highUrl);
 
-    // XNXX player: html5player.setVideoUrlLow('...'), setVideoUrlHigh('...')
-    let m;
-    const reLowHigh = /setVideoUrl(?:Low|High|Hd)?\s*\(\s*['"]([^'"]+)['"]/g;
-    while ((m = reLowHigh.exec(text)) !== null) push(m[1]);
-
-    // Also: "videoUrl":"...mp4" / "video_url":"..."
-    const re2 = /"video_?url"\s*:\s*"([^"]+\.mp4[^"]*)"/gi;
-    while ((m = re2.exec(text)) !== null) push(m[1]);
+    // LOW first (30-60MB), then HIGH only if low fails
+    const urls = [lowUrl, highUrl].filter(Boolean);
 
     // Fallback: any .mp4 in page
     if (!urls.length) {
         const re3 = /https?:\/\/[^"'\s<>]+\.mp4[^"'\s<>]*/g;
-        while ((m = re3.exec(text)) !== null) push(m[0]);
+        while ((m = re3.exec(text)) !== null) {
+            const u = clean(m[0]);
+            if (u && !urls.includes(u)) urls.push(u);
+        }
     }
 
-    if (!urls.length) throw new Error('No video URL found. XNXX blocked this IP (403) or video is removed.');
+    // Fallback: <source> tags
+    if (!urls.length) {
+        const re4 = /<source[^>]+src=["']([^"']+\.mp4[^"']*)["']/gi;
+        while ((m = re4.exec(text)) !== null) {
+            const u = clean(m[1]);
+            if (u && !urls.includes(u)) urls.push(u);
+        }
+    }
+
+    if (!urls.length) throw new Error('No video URL found. Page may be blocked (403 / Cloudflare) or requires login.');
 
     let lastErr;
-    // Try high quality first (last in list usually = high), then low
-    for (const videoUrl of urls.reverse()) {
+    for (const videoUrl of urls) {
         try {
+            // Check size BEFORE downloading - skip if > 95MB
+            try {
+                const head = await axios.head(videoUrl, {
+                    timeout: 10000,
+                    headers: { ...HEADERS, Referer: pageUrl },
+                    maxRedirects: 10,
+                });
+                const size = parseInt(head.headers['content-length'] || '0', 10);
+                if (size > MAX_VIDEO_BYTES) {
+                    console.log(`[xnxx] skipping ${(size / 1024 / 1024).toFixed(1)}MB - too big`);
+                    continue;
+                }
+            } catch (_) { /* HEAD failed, just try download */ }
+
             const res = await axios.get(videoUrl, {
                 responseType: 'arraybuffer',
                 timeout: 120000,
@@ -94,16 +137,23 @@ async function getVideoBuffer(pageUrl) {
             const $ = cheerio.load(text);
             const title = cleanTitle($('title').text().split('-')[0].split('|')[0]);
             return { buffer: buf, title };
-        } catch (e) { lastErr = e; continue; }
+        } catch (e) {
+            if (e.message.includes('maxContentLength') || e.code === 'ERR_BAD_RESPONSE') {
+                console.log('[xnxx] file too big, trying lower quality...');
+                lastErr = new Error('Video is over 95MB - WhatsApp cannot send it. Try a shorter video.');
+                continue;
+            }
+            lastErr = e; continue;
+        }
     }
     throw lastErr || new Error('Failed to download video file.');
 }
 
 export default {
     command: 'xnxx',
-    aliases: ['xnxxdl', 'xnx'],
+    aliases: ['xnx', 'xnxxdl'],
     description: 'Search / download XNXX video (scrape)',
-    category: 'NSFW',
+    category: 'Downloader',
     ownerOnly: false,
     usage: 'xnxx <link> | xnxx <search query>',
 
@@ -136,7 +186,7 @@ export default {
             } catch (e) {
                 console.error('[xnxx]', e.message);
                 await ctx.react('❌');
-                return ctx.reply(`🚫 *XNXX ERROR*\n\n${e.message}\n\nThis is the 403 issue you had before - XNXX blocks most datacenter IPs. If it 403s, try a different host / proxy.`);
+                return ctx.reply(`🚫 *XNXX ERROR*\n\n${e.message}`);
             }
         }
 
@@ -148,7 +198,7 @@ export default {
 
             let msg = `*XNXX Search:* ${input}\n\n`;
             results.forEach((r, i) => {
-                msg += `*${i + 1}.* ${r.title} [${r.duration}]\n🔗 ${r.url}\n\n`;
+                msg += `*${i + 1}.* ${r.title} ${r.duration ? `[${r.duration}]` : ''}\n🔗 ${r.url}\n\n`;
             });
             msg += `Reply with \`${prefix}xnxx <link>\` to download.`;
             return ctx.reply(msg);
