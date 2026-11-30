@@ -153,7 +153,7 @@ export default {
     command: 'xnxx',
     aliases: ['xnx', 'xnxxdl'],
     description: 'Search / download XNXX video (scrape)',
-    category: 'Downloader',
+    category: 'NSFW',
     ownerOnly: false,
     usage: 'xnxx <link> | xnxx <search query>',
 
