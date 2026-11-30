@@ -161,7 +161,7 @@ export default {
             } catch (e) {
                 console.error('[redtube]', e.message);
                 await ctx.react('❌');
-                return ctx.reply(`🚫 *REDTUBE ERROR*\n\n${e.message}\n\nIf 403, your panel IP is blocked. Try different host / proxy.`);
+                return ctx.reply(`🚫 *REDTUBE ERROR*\n\n${e.message}`);
             }
         }
 
