@@ -6,7 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FEATURES_FILE = path.join(__dirname, '..', 'database', 'features.json');
+const FEATURES_FILE = path.join(__dirname, '..', '..', 'database', 'features.json');
 
 // Helper to load the whitelist
 function getWhitelist() {
