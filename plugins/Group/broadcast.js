@@ -12,7 +12,7 @@ export default {
 
     async execute(sock, m, args, ctx) {
         const prefix = getPrefix();
-        
+
         let text = args.join(' ');
         if (!text && ctx.quoted && ctx.quoted.text) {
             text = ctx.quoted.text;
@@ -39,11 +39,12 @@ export default {
         try {
             const groups = await sock.groupFetchAllParticipating();
             const groupIds = Object.keys(groups);
-            
+
             if (groupIds.length === 0) {
                 return ctx.reply('❌ The bot is not in any groups.');
             }
 
+            // Build link preview once (saves API calls)
             let linkPreview = null;
             if (text) {
                 const urlRegex = /(https?:\/\/[^\s]+)/g;
@@ -63,17 +64,46 @@ export default {
                 try {
                     // Build fresh context per group to cycle emojis/colors naturally
                     const contextInfo = mergeStatusContextInfo(null, ringColorOverride);
-                    const randomColor = randomStatusColor();
+                    const randomColor = randomStatusColor(); // Returns ARGB integer
 
                     if (media && media.isImage) {
-                        await sock.sendMessage(groupId, { image: media.buffer, caption: text || '', groupStatus: true, contextInfo });
+                        await sock.sendMessage(groupId, { 
+                            image: media.buffer, 
+                            caption: text || '', 
+                            groupStatus: true, 
+                            contextInfo 
+                        });
                     } else if (media && media.isVideo) {
-                        await sock.sendMessage(groupId, { video: media.buffer, caption: text || '', groupStatus: true, contextInfo });
+                        await sock.sendMessage(groupId, { 
+                            video: media.buffer, 
+                            caption: text || '', 
+                            groupStatus: true, 
+                            contextInfo 
+                        });
                     } else if (media && media.isAudio) {
-                        await sock.sendMessage(groupId, { audio: media.buffer, mimetype: 'audio/mp4', ptt: true, groupStatus: true, contextInfo });
+                        await sock.sendMessage(groupId, { 
+                            audio: media.buffer, 
+                            mimetype: 'audio/mp4', 
+                            ptt: true, 
+                            groupStatus: true, 
+                            contextInfo 
+                        });
                     } else {
-                        const payload = { text: text, groupStatus: true, contextInfo, backgroundColor: randomColor };
-                        if (linkPreview) payload.linkPreview = linkPreview;
+                        
+                        const payload = { 
+                            text: text, 
+                            groupStatus: true, 
+                            contextInfo: {
+                                ...contextInfo,
+                                backgroundColor: randomColor
+                            },
+                            backgroundColor: randomColor 
+                        };
+                        
+                        if (linkPreview) {
+                            payload.linkPreview = linkPreview;
+                        }
+                        
                         await sock.sendMessage(groupId, payload);
                     }
                     success++;
@@ -81,6 +111,8 @@ export default {
                     failed++;
                     console.error(`Failed to broadcast status to ${groupId}:`, err.message);
                 }
+                
+                // 3-second delay to prevent WhatsApp rate limiting
                 await new Promise(r => setTimeout(r, 3000));
             }
 
