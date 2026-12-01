@@ -90,15 +90,16 @@ export default {
                     return ctx.reply('❌ Unsupported media type.');
                 }
             } else {
-               Pass backgroundColor inside contextInfo and as a separate field
+           
+                const randomColor = randomStatusColor();
                 const payload = { 
                     text: text, 
                     groupStatus: true, 
                     contextInfo: {
                         ...contextInfo,
-                        backgroundColor: randomStatusColor()
+                        backgroundColor: randomColor
                     },
-                    backgroundColor: randomStatusColor() // Some Baileys forks need it at the root too
+                    backgroundColor: randomColor 
                 };
                 
                 if (linkPreview) {
