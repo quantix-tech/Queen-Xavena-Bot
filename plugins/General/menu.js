@@ -74,6 +74,7 @@ export default {
         text += `├◆ *User* : ${userTag}\n`;
         text += `├◆ *Prefix* : ${prefix === '' ? '_(none)_' : prefix}\n`;
         text += `├◆ *Core* : QX-CORE\n`;
+        text += `├◆ *Host* : Panel\n;
         text += `├◆ *Version* : 1.0.0\n`;
         text += `├◆ *Mode* : ${mode}\n`;
         text += `├◆ *Commands* : ${ctx.pluginMap.size}\n`;
