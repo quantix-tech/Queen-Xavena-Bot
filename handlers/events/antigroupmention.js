@@ -1,45 +1,60 @@
 import { getGroupFeature } from '../features.js';
 import { isBotAdmin, isSenderAdmin } from '../../lib/utils.js';
+import { delay } from '@itsliaaa/baileys';
 
 export default function(sock) {
-    sock.ev.on('messages.upsert', async ({ messages }) => {
-        const m = messages[0];
-        if (!m?.message || !m.key.remoteJid.endsWith('@g.us') || m.key.fromMe) return;
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
+        if (type !== 'notify' || !Array.isArray(messages)) return;
 
-        // Check if it's a status (group status) that mentioned the group
-        const msgType = Object.keys(m.message)[0];
-        const contextInfo = m.message[msgType]?.contextInfo;
-        
-        if (!contextInfo) return;
-        
-        // WhatsApp uses 'groupMentions' for status mentions
-        const hasGroupMention = contextInfo.groupMentions && contextInfo.groupMentions.length > 0;
-        
-        // Alternatively, checks for isGroupStatus
-        const isGroupStatus = contextInfo.isGroupStatus === true;
+        for (const m of messages) {
+            try {
+                if (!m?.message || !m.key.remoteJid.endsWith('@g.us') || m.key.fromMe) continue;
 
-        if (!hasGroupMention && !isGroupStatus) return;
+                const mode = getGroupFeature(m.key.remoteJid, 'antigroupmention');
+                if (!mode || mode === 'off') continue;
 
-        const isEnabled = getGroupFeature(m.key.remoteJid, 'antigroupmention');
-        if (!isEnabled) return;
+                // Check if it's a status (group status) that mentioned the group
+                const msgType = Object.keys(m.message)[0];
+                const contextInfo = m.message[msgType]?.contextInfo;
 
-        try {
-            const isBot = await isBotAdmin(sock, m.key.remoteJid);
-            const isAdmin = await isSenderAdmin(sock, m.key.remoteJid, m.key.participant);
-            
-            if (!isBot || isAdmin) return; // Bot must be admin, don't delete admin messages
+                if (!contextInfo) continue;
 
-            await sock.sendMessage(m.key.remoteJid, {
-                delete: { remoteJid: m.key.remoteJid, fromMe: false, id: m.key.id, participant: m.key.participant }
-            });
+                // WhatsApp uses 'groupMentions' for status mentions
+                const hasGroupMention = contextInfo.groupMentions && contextInfo.groupMentions.length > 0;
 
-            await sock.sendMessage(m.key.remoteJid, {
-                text: `🚫 *Anti-Group Mention*\n\n@${m.key.participant.split('@')[0]}, group mentions in statuses are not allowed here.`,
-                mentions: [m.key.participant]
-            });
+                // Alternatively, checks for isGroupStatus
+                const isGroupStatus = contextInfo.isGroupStatus === true;
 
-        } catch (err) {
-            console.error('AntiGroupMention error:', err);
+                if (!hasGroupMention && !isGroupStatus) continue;
+
+                const isBot = await isBotAdmin(sock, m.key.remoteJid);
+                if (!isBot) continue;
+
+                const isAdmin = await isSenderAdmin(sock, m.key.remoteJid, m.key.participant);
+                if (isAdmin) continue;
+
+                // ─── THE DELETE ───
+                try {
+                    await sock.sendMessage(m.key.remoteJid, { delete: m.key });
+                    console.log(`[antigroupmention] Deleted status from ${m.key.participant}`);
+                } catch (delErr) {
+                    console.error('[antigroupmention] Delete failed:', delErr.message);
+                }
+
+                // ─── THE KICK ───
+                if (mode === 'kick') {
+                    await delay(500); // Small delay to ensure deletion processes first
+
+                    await sock.sendMessage(m.key.remoteJid, {
+                        text: `🚫 @${m.key.participant.split('@')[0]} has been removed for mentioning the group in a status.`,
+                        mentions: [m.key.participant]
+                    });
+
+                    await sock.groupParticipantsUpdate(m.key.remoteJid, [m.key.participant], 'remove');
+                }
+            } catch (err) {
+                console.error('AntiGroupMention error:', err);
+            }
         }
     });
 }
