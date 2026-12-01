@@ -13,25 +13,22 @@ export default {
     async execute(sock, m, args, ctx) {
         const prefix = getPrefix();
         const isGroupChat = m.key.remoteJid.endsWith('@g.us');
-        
+
         let targetJid = null;
         let text = args.join(' ');
         let media = null;
 
         // ─── 1. DETERMINE TARGET GROUP ───
-        // Check if the first argument is a group invite link
         if (args[0] && (args[0].includes('chat.whatsapp.com') || args[0].includes('@g.us'))) {
             const input = args[0];
-            text = args.slice(1).join(' '); // Remove the link from the text
-            
+            text = args.slice(1).join(' ');
+
             try {
                 if (input.includes('chat.whatsapp.com')) {
-                    // Extract invite code and get group JID
                     const code = input.split('chat.whatsapp.com/')[1].split('?')[0];
                     const groupInfo = await sock.groupGetInviteInfo(code);
                     targetJid = groupInfo.id;
                 } else {
-                    // It's a direct group ID
                     targetJid = input;
                 }
                 await ctx.reply(`🎯 *Target Group Found:* ${targetJid.split('@')[0]}`);
@@ -39,7 +36,6 @@ export default {
                 return ctx.reply(`❌ *Error:* Invalid group link or the bot is not in that group.`);
             }
         } else {
-            // No link provided. If in a group, use current group. If in DM, require a link.
             if (isGroupChat) {
                 targetJid = m.key.remoteJid;
             } else {
@@ -72,7 +68,7 @@ export default {
         try {
             // ─── 4. BUILD CONTEXT & PREVIEW ───
             const contextInfo = mergeStatusContextInfo(null, ringColorOverride);
-            
+
             let linkPreview = null;
             if (text) {
                 const urlRegex = /(https?:\/\/[^\s]+)/g;
@@ -94,13 +90,21 @@ export default {
                     return ctx.reply('❌ Unsupported media type.');
                 }
             } else {
+               Pass backgroundColor inside contextInfo and as a separate field
                 const payload = { 
                     text: text, 
                     groupStatus: true, 
-                    contextInfo,
-                    backgroundColor: randomStatusColor()
+                    contextInfo: {
+                        ...contextInfo,
+                        backgroundColor: randomStatusColor()
+                    },
+                    backgroundColor: randomStatusColor() // Some Baileys forks need it at the root too
                 };
-                if (linkPreview) payload.linkPreview = linkPreview;
+                
+                if (linkPreview) {
+                    payload.linkPreview = linkPreview;
+                }
+                
                 await sock.sendMessage(targetJid, payload);
             }
 
