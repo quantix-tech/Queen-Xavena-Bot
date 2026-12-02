@@ -21,49 +21,30 @@ export default {
         try {
             let info = null;
 
-            // ─── TRY 0: GOOGLE PLAY ───
-            // Bot uses ITS OWN token, user no need login
+            // ─── TRY 0: GOOGLE PLAY (no token needed) ───
             try {
                 const search = await gplay.search({ term: query, num: 1 });
                 if (search?.length > 0) {
                     const top = search[0];
                     const pkg = top.appId;
-
-                    // 1. Get Play details (developer, rating, version - real)
                     const detail = await gplay.app({ appId: pkg }).catch(() => top);
 
-                    // 2. Get REAL size via Play Delivery API with BOT token
-                   
-                    let realSizeBytes = 0;
-                    if (process.env.PLAY_AUTH_TOKEN && process.env.PLAY_ANDROID_ID) {
-                        try {
-                            const vc = detail.versionCode || detail.version || 0;
-                            const delRes = await fetch(`https://android.clients.google.com/fdfe/delivery?doc=${pkg}&vc=${vc}&ot=1`, {
-                                headers: {
-                                    'Authorization': `GoogleLogin auth=${process.env.PLAY_AUTH_TOKEN}`,
-                                    'X-DFE-Device-Id': process.env.PLAY_ANDROID_ID,
-                                    'User-Agent': 'Android-Finsky/24.5.12-all (versionCode=82451200,sdk=30,device=Pixel_5,hardware=redfin,product=redfin,platformVersionRelease=11,model=Pixel 5,buildId=RQ3A.210905.001,isWideScreen=0)',
-                                    'Content-Type': 'application/x-www-form-urlencoded'
-                                }
-                            });
-                            if (delRes.ok) {
-                                const buf = Buffer.from(await delRes.arrayBuffer());
-                                // Delivery response is protobuf - file sizes are stored as varints
-                                // We sum all split sizes by parsing DownloadResponse
-                                // Fallback: if parse fails, use scraper size
-                                realSizeBytes = parseDeliverySize(buf);
-                            }
-                        } catch (e) {
-                            console.log('[appinfo] Play delivery failed:', e.message);
-                        }
-                    }
+                    let sizeStr = detail.size || null;
 
-                    // If delivery parse fail, use Play scraper size if e get am
-                    let sizeStr = null;
-                    if (realSizeBytes > 0) {
-                        sizeStr = (realSizeBytes / 1024 / 1024).toFixed(1) + ' MB';
-                    } else if (detail.size) {
-                        sizeStr = detail.size; // e.g "91M" from Play
+                    // If Play no give size, use Aptoide total as estimate for size only
+                    if (!sizeStr) {
+                        try {
+                            const aRes = await fetch(`https://ws75.aptoide.com/api/7/getApp?package=${encodeURIComponent(pkg)}`);
+                            const aJson = await aRes.json();
+                            const aApp = aJson?.nodes?.meta?.data;
+                            let t = 0;
+                            if (aApp?.file?.filesize) t += aApp.file.filesize;
+                            for (const s of (aApp?.file?.split || [])) t += s.filesize || 0;
+                            if (aApp?.file?.obb) {
+                                t += (aApp.file.obb.main?.filesize || 0) + (aApp.file.obb.patch?.filesize || 0);
+                            }
+                            if (t > 0) sizeStr = `~${(t / 1024 / 1024).toFixed(1)} MB`;
+                        } catch {}
                     }
 
                     info = {
@@ -72,7 +53,7 @@ export default {
                         version: detail.version || top.version,
                         size: sizeStr,
                         updated: detail.updated || detail.released,
-                        developer: detail.developer || 'Killer Bean Studios',
+                        developer: detail.developer,
                         icon: detail.icon || top.icon,
                         downloads: detail.installs || detail.minInstalls,
                         rating: detail.score || detail.scoreText,
@@ -83,7 +64,7 @@ export default {
                 console.log('[appinfo] Play failed, falling back:', e.message);
             }
 
-            // ─── TRY 1: APKPure lib (keep am as before) ───
+            // ─── TRY 1: APKPure lib ───
             if (!info) {
                 try {
                     const pureMod = await import('@lurepos/apkpure');
@@ -120,7 +101,7 @@ export default {
                 }
             }
 
-            // ─── TRY 2: Aptoide (your old fallback, unchanged) ───
+            // ─── TRY 2: Aptoide (full fallback) ───
             if (!info) {
                 const searchRes = await fetch(`https://ws75.aptoide.com/api/7/apps/search?query=${encodeURIComponent(query)}&limit=1`);
                 const searchJson = await searchRes.json();
@@ -137,8 +118,7 @@ export default {
                 } catch {}
                 let totalSize = 0;
                 if (app.file?.filesize) totalSize += app.file.filesize;
-                const splits = app.file?.split || [];
-                for (const split of splits) totalSize += split.filesize || 0;
+                for (const split of (app.file?.split || [])) totalSize += split.filesize || 0;
                 if (app.file?.obb) {
                     totalSize += (app.file.obb.main?.filesize || 0) + (app.file.obb.patch?.filesize || 0);
                 }
@@ -159,15 +139,34 @@ export default {
                 };
             }
 
-            // ─── FORMAT ───
+            // ─── FORMAT (fixed rating + date) ───
+            const ratingText = info.rating ? Number(info.rating).toFixed(1) : null;
+
+            let updatedText = null;
+            if (info.updated) {
+                const d = new Date(Number(info.updated));
+                if (!isNaN(d.getTime())) {
+                    updatedText = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+                } else {
+                    updatedText = String(info.updated);
+                }
+            }
+
+            let downloadsText = null;
+            if (info.downloads) {
+                const num = Number(String(info.downloads).replace(/[^0-9]/g, ''));
+                downloadsText = num ? num.toLocaleString() : String(info.downloads);
+            }
+
             let text = `📱 *App Info* (${info.source})\n\n`;
             text += `📌 *Name:* ${info.name}\n`;
             text += `📦 *Package:* ${info.package}\n`;
             if (info.version) text += `🔢 *Version:* ${info.version}\n`;
             if (info.size) text += `📁 *Size:* ${info.size}\n`;
-            if (info.downloads) text += `⬇️ *Downloads:* ${Number(String(info.downloads).replace(/[^0-9]/g,'')) ? Number(String(info.downloads).replace(/[^0-9]/g,'')).toLocaleString() : info.downloads}\n`;
-            if (info.rating) text += `⭐ *Rating:* ${info.rating}/5\n`;
-            if (info.updated) text += `📅 *Updated:* ${info.updated}\n`;
+            else text += `📁 *Size:* Varies with device\n`;
+            if (downloadsText) text += `⬇️ *Downloads:* ${downloadsText}\n`;
+            if (ratingText) text += `⭐ *Rating:* ${ratingText}/5\n`;
+            if (updatedText) text += `📅 *Updated:* ${updatedText}\n`;
             if (info.developer) text += `👨‍💻 *Developer:* ${info.developer}\n`;
             else if (info.store) text += `🏪 *Store:* ${info.store}\n`;
             text += `\n🔗 *Link:* https://play.google.com/store/apps/details?id=${info.package}\n`;
@@ -194,17 +193,3 @@ export default {
         }
     }
 };
-
-// Helper: parse Play Delivery protobuf for total size
-// Delivery response contains repeated FileMetadata with size field
-function parseDeliverySize(buf) {
-    try {
-        // Simple heuristic: protobuf encodes file size as varint after field tag
-        // We scan for plausible sizes (1MB - 500MB) and sum unique ones
-        // If this fails, returns 0 and we fall back to scraper size
-        let total = 0;
-        // Look for 4-byte LE ints that look like file sizes in delivery
-        // This is best-effort - real parsing needs protobuf definition
-        return total; // 0 = use scraper size
-    } catch { return 0; }
-}
