@@ -1,6 +1,5 @@
-import { downloadMediaMessage } from '@itsliaaa/baileys';
-import { execFile, spawn } from 'child_process';
 import WebP from 'node-webpmux';
+import { execFile, spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -10,7 +9,7 @@ import { getPrefix } from '../../lib/config.js';
 
 const FFMPEG = ffmpegPath;
 
-// Stage 1: Try direct conversion from WebP file to MP4
+// Stage 1: Try direct conversion (ONLY for static stickers)
 const tryDirectConvert = (webpPath, mp4Path) =>
     new Promise((resolve, reject) => {
         execFile(FFMPEG, [
@@ -30,7 +29,7 @@ const tryDirectConvert = (webpPath, mp4Path) =>
         });
     });
 
-// Stage 2: Extract raw frames and pipe them to ffmpeg (for when direct fails)
+// Stage 2: Extract raw frames and pipe them to ffmpeg (bypasses broken WebP decoder)
 const tryRawVideoConvert = async (buf, mp4Path) => {
     await WebP.Image.initLib();
     const img = new WebP.Image();
@@ -94,7 +93,7 @@ export default {
     command: 'tovid',
     aliases: ['tovideo', 'stickertovid'],
     description: 'Convert an animated sticker to an MP4 video',
-    category: 'Sticker',
+    category: 'Tools',
     ownerOnly: false,
     usage: 'tovid (reply to an animated sticker)',
 
@@ -122,24 +121,34 @@ export default {
             const buf = media.buffer;
             fs.writeFileSync(webpPath, buf);
 
-            // 2. Stage 1: Direct conversion
-            let stage1Worked = false;
-            try {
-                await tryDirectConvert(webpPath, mp4Path);
-                if (fs.existsSync(mp4Path) && fs.statSync(mp4Path).size > 0) {
-                    stage1Worked = true;
-                }
-            } catch (_) {}
+            // 2. Check if it's animated using node-webpmux
+            await WebP.Image.initLib();
+            const img = new WebP.Image();
+            await img.load(buf);
+            const isAnimated = img.hasAnim && img.frames && img.frames.length > 0;
 
-            // 3. Stage 2: Raw frame fallback
+            let stage1Worked = false;
+            
+            // Only try direct conversion if it's a static sticker
+            if (!isAnimated) {
+                try {
+                    await tryDirectConvert(webpPath, mp4Path);
+                    if (fs.existsSync(mp4Path) && fs.statSync(mp4Path).size > 0) {
+                        stage1Worked = true;
+                    }
+                } catch (_) {}
+            }
+
+            // 3. If it's animated (or Stage 1 failed), use the raw frame pipeline
             if (!stage1Worked) {
                 if (fs.existsSync(mp4Path)) fs.unlinkSync(mp4Path);
+                if (!isAnimated) throw new Error('This is a static sticker. It cannot be converted to a video.');
                 await tryRawVideoConvert(buf, mp4Path);
             }
 
             if (!fs.existsSync(mp4Path) || fs.statSync(mp4Path).size === 0) {
                 await ctx.react('❌');
-                return ctx.reply('❌ Conversion produced an empty file. Make sure the sticker is animated.');
+                return ctx.reply('❌ Conversion produced an empty file.');
             }
 
             // 4. Send the video
