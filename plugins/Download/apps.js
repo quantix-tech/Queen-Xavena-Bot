@@ -3,52 +3,84 @@ import { getPrefix } from '../../lib/config.js';
 export default {
     command: 'apps',
     aliases: ['appsearch', 'searchapp'],
-    description: 'Search for apps live on Aptoide',
+    description: 'Search for apps live on Aptoide / Show top apps',
     category: 'Downloader',
     ownerOnly: false,
-    usage: 'apps <app name>',
+    usage: 'apps',
 
     async execute(sock, m, args, ctx) {
         const prefix = getPrefix();
         const query = args.join(' ').trim();
 
-        // If no query is provided, show the help message
-        if (!query) {
-            return ctx.reply(`📱 *App Search*\n\nUsage: \`${prefix}apps <app name>\`\nExample: \`${prefix}apps whatsapp\`\n\n_To download, use_ \`${prefix}apk <app name>\``);
-        }
-
-        await ctx.react('🔍');
+    
 
         try {
-            // 1. Fetch live results from Aptoide
             const aptoide = await import('aptoide-scraper');
-            const results = await aptoide.search(query);
 
-            if (!results || results.length === 0) {
-                await ctx.react('❌');
-                return ctx.reply(`❌ No apps found for *${query}*.`);
+            let results = [];
+            let title = '';
+
+            // ===== CASE 1: NO QUERY -> SHOW TOP 10 =====
+            if (!query) {
+                title = `🔥 *Top 10 Apps on Aptoide*`;
+
+                // Aptoide-scraper has no "list all", so we use Aptoide's own top-apps API
+                try {
+                    const res = await fetch('https://ws75.aptoide.com/api/7/listApps?store_name=apps&limit=10&sort=downloads&order=desc');
+                    const json = await res.json();
+                    // listApps returns datalist.list[]
+                    const list = json?.datalist?.list || [];
+                    results = list.map(app => ({
+                        name: app.name,
+                        id: app.package,
+                        version: app.file?.vername || app.vername,
+                        downloads: app.stats?.downloads
+                    }));
+                } catch (e) {
+                    // Fallback if Aptoide API fails: search for a popular letter
+                    console.error('[apps:top] API failed, fallback:', e.message);
+                    results = await aptoide.search('a');
+                }
+            }
+            // ===== CASE 2: WITH QUERY -> SEARCH =====
+            else {
+                title = `📱 *Search Results: ${query}*`;
+                results = await aptoide.search(query);
             }
 
-            // 2. Format the results
-            let text = `📱 *Search Results: ${query}*\n\n`;
-            // Limit to top 10 results to keep the message clean
+            if (!results || results.length === 0) {
+           
+                return ctx.reply(query
+                    ? `❌ No apps found for *${query}*.`
+                    : `❌ Could not load top apps. Try \`${prefix}apps whatsapp\``);
+            }
+
+            // ===== FORMAT (first 10 only) =====
+            let text = `${title}\n\n`;
             results.slice(0, 10).forEach((app, i) => {
-                text += `${i + 1}. *${app.name}*\n`;
-                text += `   📦 \`${app.id}\`\n`;
-                if (app.version) text += `   🔢 v${app.version}\n`;
+                // Handle both shapes: scraper returns {name, id} / API returns {name, package}
+                const name = app.name || app.title || 'Unknown';
+                const pkg = app.id || app.package || app.packageName || '';
+                const version = app.version || app.vername || '';
+
+                text += `${i + 1}. *${name}*\n`;
+                if (pkg) text += `   📦 \`${pkg}\`\n`;
+                if (version) text += `   🔢 v${version}\n`;
+                if (app.downloads) text += `   ⬇️ ${Number(app.downloads).toLocaleString()} downloads\n`;
                 text += `\n`;
             });
-            
-            text += `_Use \`${prefix}apk <app name>\` to download._`;
 
-            // 3. Send the text
+            text += query
+                ? `_Use \`${prefix}apk <app name>\` to download._`
+                : `_To search, use \`${prefix}apps <app name>\`\n_To download, use \`${prefix}apk <app name>\`_`;
+
             await ctx.reply(text);
-            await ctx.react('✅');
+    
 
         } catch (err) {
-            console.error('[apps]', err.message);
-            await ctx.react('❌');
-            await ctx.reply(`❌ Failed to search apps.\n_Error: ${err.message}_`);
+            console.error('[apps]', err);
+         
+            await ctx.reply(`❌ Failed to load apps.\n_Error: ${err.message}_`);
         }
     }
 };
