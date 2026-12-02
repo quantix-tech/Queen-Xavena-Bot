@@ -21,7 +21,7 @@ export default {
         try {
             let info = null;
 
-            // ─── TRY 0: GOOGLE PLAY (REAL - 91MB) ───
+            // ─── TRY 0: GOOGLE PLAY ───
             // Bot uses ITS OWN token, user no need login
             try {
                 const search = await gplay.search({ term: query, num: 1 });
@@ -33,7 +33,7 @@ export default {
                     const detail = await gplay.app({ appId: pkg }).catch(() => top);
 
                     // 2. Get REAL size via Play Delivery API with BOT token
-                    // Aurora showed 91MB from here, not from Play page
+                   
                     let realSizeBytes = 0;
                     if (process.env.PLAY_AUTH_TOKEN && process.env.PLAY_ANDROID_ID) {
                         try {
