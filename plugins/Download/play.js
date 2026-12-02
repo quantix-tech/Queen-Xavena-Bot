@@ -157,11 +157,118 @@ async function fetchThumbnail(url) {
     }
 }
 
-async function searchSong(query) {
+// ===== FIXED SEARCH - NO MORE HEADER OVERFLOW =====
+
+function cleanSearchError(err) {
+    // yt-search throws a huge ugly object, hide it
+    const msg = String(err?.message || err || '');
+    if (msg.includes('Header overflow') || msg.includes('Parse Error') || msg.includes('protocol')) {
+        return 'YouTube search blocked, trying backup...';
+    }
+    return msg.slice(0, 120);
+}
+
+function isYouTubeUrl(text) {
+    return /^(https?:\/\/)?(www\.)?(youtube\.com|youtu\.be)\//i.test(text.trim());
+}
+
+function extractVideoIdFromUrl(url) {
+    const m = String(url).match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([A-Za-z0-9_-]{11})/);
+    return m ? m[1] : null;
+}
+
+// Method 1: Search via API (most reliable)
+async function searchViaAPI(query) {
+    const res = await axios.get(`${DAVID_API}/search/youtube`, {
+        params: { query },
+        timeout: 15000,
+        headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' },
+    });
+    const data = res.data || {};
+    const list = data.results || data.data || data.videos || (Array.isArray(data) ? data : []);
+    if (!list?.length) throw new Error('API search empty');
+    const v = list[0];
+    const videoId = v.videoId || v.id || extractVideoIdFromUrl(v.url || '');
+    if (!videoId) throw new Error('API search no videoId');
+    return {
+        title: v.title || query,
+        url: `https://www.youtube.com/watch?v=${videoId}`,
+        thumbnail: v.thumbnail || v.thumbnails?.[0]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        timestamp: v.timestamp || v.duration || '',
+        author: { name: v.author?.name || v.channel || v.author || 'YouTube' },
+    };
+}
+
+// Method 2: Scrape YouTube HTML directly (no yt-search)
+async function searchViaScrape(query) {
+    const res = await axios.get('https://www.youtube.com/results', {
+        params: { search_query: query },
+        timeout: 15000,
+        maxRedirects: 5,
+        headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept-Language': 'en-US,en;q=0.9',
+            Accept: 'text/html,application/xhtml+xml',
+        },
+    });
+    const html = res.data;
+    const match = html.match(/var ytInitialData = ({.*?});<\/script>/s) || html.match(/ytInitialData["']?\s*=\s*({.*?});/s);
+    if (!match) throw new Error('Could not parse YouTube page');
+    const data = JSON.parse(match[1]);
+    const contents = data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents?.[0]?.itemSectionRenderer?.contents || [];
+    for (const item of contents) {
+        const vr = item.videoRenderer;
+        if (vr?.videoId) {
+            return {
+                title: vr.title?.runs?.[0]?.text || query,
+                url: `https://www.youtube.com/watch?v=${vr.videoId}`,
+                thumbnail: vr.thumbnail?.thumbnails?.at(-1)?.url || `https://i.ytimg.com/vi/${vr.videoId}/hqdefault.jpg`,
+                timestamp: vr.lengthText?.simpleText || '',
+                author: { name: vr.ownerText?.runs?.[0]?.text || 'YouTube' },
+            };
+        }
+    }
+    throw new Error('No video found in scrape');
+}
+
+// Method 3: Old yt-search as last resort
+async function searchViaYTS(query) {
     const result = await yts(`${query} official audio`);
     const video = result.videos?.[0];
     if (!video?.url) throw new Error('Could not find that song on YouTube.');
     return video;
+}
+
+async function searchSong(query) {
+    // If user sent a direct YouTube link, skip search
+    if (isYouTubeUrl(query)) {
+        const id = extractVideoIdFromUrl(query);
+        return {
+            title: query,
+            url: id ? `https://www.youtube.com/watch?v=${id}` : query,
+            thumbnail: id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : '',
+            timestamp: '',
+            author: { name: 'YouTube' },
+        };
+    }
+
+    const methods = [
+        ['API', () => searchViaAPI(query)],
+        ['Scrape', () => searchViaScrape(query)],
+        ['yt-search', () => searchViaYTS(query)],
+    ];
+
+    let lastErr = null;
+    for (const [name, fn] of methods) {
+        try {
+            const video = await fn();
+            if (video?.url) return video;
+        } catch (e) {
+            lastErr = e;
+            console.warn(`[play] search ${name} failed:`, cleanSearchError(e));
+        }
+    }
+    throw new Error('Could not find that song on YouTube. Try another name or a YouTube link.');
 }
 
 async function sendPreview(sock, m, video) {
@@ -183,7 +290,7 @@ async function sendPreview(sock, m, video) {
 
 export default {
     command: 'play',
-    aliases: ['song', 'music', 'audio'],
+    aliases: ['song', 'music'],
     description: 'Search YouTube, show song preview, and send MP3 audio',
     category: 'Downloader',
     ownerOnly: false,
@@ -238,9 +345,12 @@ export default {
 
             await ctx.react('✅');
         } catch (error) {
-            console.error('[play]', error.message);
+            console.error('[play]', cleanSearchError(error));
             await ctx.react('❌');
-            return ctx.reply(`🚫 *PLAY ERROR*\n\n${error.message}`);
+       
+            const msg = cleanSearchError(error);
+            const friendly = msg.includes('trying backup') ? 'Could not find that song. Try another name.' : msg;
+            return ctx.reply(`🚫 *PLAY ERROR*\n\n${friendly}`);
         }
     }
 };
