@@ -1,70 +1,65 @@
-import { getPrefix } from '../../lib/config.js';
+import os from 'os';
+import { getPrefix, getBotName } from '../../lib/config.js';
+import { sendInteractiveCard } from '../../lib/richCard.js';
 
 export default {
     command: 'ping2',
-    aliases: ['pingrich', 'speed2'],
-    description: 'Check bot speed with rich response',
-    category: 'Tools',
+    description: 'Test interactive HTML card',
+    category: 'General',
     ownerOnly: false,
     usage: 'ping2',
 
     async execute(sock, m, args, ctx) {
-        const start = Date.now();
+        const ram = (os.totalmem() - os.freemem()) / (1024 * 1024);
+        const uptime = process.uptime();
+        const hours = Math.floor(uptime / 3600);
+        const mins = Math.floor((uptime % 3600) / 60);
 
+        // 1. Create an HTML string (this could be styled however you want)
+        const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+            body { margin:0; background:#0b141a; font-family:Arial,sans-serif; color:#fff; padding:10px; }
+            .card { border:2px solid #00e5ff; border-radius:16px; background:linear-gradient(145deg,#0a2e22,#123e2f 55%,#061812); padding:20px; text-align:center;}
+            .title { color:#f1e3a2; font:bold 22px Arial Black; letter-spacing:1px; margin-bottom:15px;}
+            .text { font-size:16px; margin-bottom:20px; color:#e8f4e5; }
+            .stat { font-size:18px; font-weight:bold; color:#ffd166; margin-bottom:10px; }
+        </style></head><body>
+            <div class="card">
+                <div class="title">⚡ SYSTEM PING</div>
+                <div class="text">Bot is online and functioning.</div>
+                <div class="stat">Uptime: ${hours}h ${mins}m</div>
+                <div class="stat">RAM Usage: ${ram.toFixed(1)} MB</div>
+                <div class="stat">Node: ${process.version}</div>
+            </div>
+        </body></html>`;
+
+        // 2. Send the HTML card
         try {
-            // 1. REAL latency - from when user sent message
-            const sentAt = m.messageTimestamp ? m.messageTimestamp * 1000 : start;
-            const latency = Date.now() - sentAt;
+            // You can send the raw HTML card (it won't have native buttons)
+            // OR you can use sendInteractiveCard to attach buttons below it.
+            
+            // Let's send it as an Interactive Image Card so we have buttons
+            // For that, we render the HTML to an image using sharp first.
+            // BUT wait, your helper-html.js sends it as an HTML payload, not an image.
+            
+            // If you want buttons, you HAVE to use an Image + Buttons or HTML + Native Buttons.
+            // Let's use the HTML payload. It doesn't support native buttons directly below it in Baileys standard.
+            // So let's just send it as a raw HTML card.
+            
+            const { sendHtmlCard } = await import('../../lib/richCard.js');
+            await sendHtmlCard(sock, m.key.remoteJid, html);
+            
+            // Optional: Send a second message with buttons
+            await sendInteractiveCard(sock, m.key.remoteJid, {
+                text: "Choose an action below:",
+                title: "PING OPTIONS",
+                buttons: [
+                    { text: "🔄 Refresh", id: "ping2_refresh" },
+                    { text: "❌ Close", id: "ping2_close" }
+                ]
+            }, m);
 
-            // 2. Processing time - do some real work first
-            const t0 = performance.now();
-            await new Promise(r => setTimeout(r, 10)); // tiny work to measure
-            const processing = Math.round(performance.now() - t0);
-
-            const uptimeSec = Math.floor(process.uptime());
-            const uptime = `${Math.floor(uptimeSec / 3600)}h ${Math.floor((uptimeSec % 3600) / 60)}m ${uptimeSec % 60}s`;
-            const memory = (process.memoryUsage().heapUsed / 1024 / 1024).toFixed(2);
-
-            await sock.sendMessage(m.key.remoteJid, {
-                disclaimerText: 'Bot Status • Rich Response',
-                richResponse: [{
-                    text: '🏓 *Pong!* Bot is online',
-                }, {
-                    language: 'javascript',
-                    code: [{
-                        highlightType: 0,
-                        codeContent: `// latency check\nconst ping = ${latency}ms;\nconsole.log("Pong! " + ping);`
-                    }]
-                }, {
-                    text: 'Here is the live status:\n'
-                }, {
-                    title: 'Bot Performance',
-                    table: [{
-                        isHeading: true,
-                        items: ['', 'Value', 'Status']
-                    }, {
-                        isHeading: false,
-                        items: ['Ping', `${latency}ms`, '✅ Fast']
-                    }, {
-                        isHeading: false,
-                        items: ['Processing', `${processing}ms`, '✅ Fast']
-                    }, {
-                        isHeading: false,
-                        items: ['Uptime', uptime, '✅ Online']
-                    }, {
-                        isHeading: false,
-                        items: ['Memory', `${memory} MB`, '✅ Stable']
-                    }, {
-                        isHeading: false,
-                        items: ['Platform', process.platform, '✅ Running']
-                    }]
-                }, {
-                    text: 'All systems working fine. ✨'
-                }]
-            });
         } catch (e) {
-            console.error('Ping2 error:', e);
-            await ctx.reply(`🏓 *Pong!*\n\n*Speed:* ${Date.now() - start}ms`);
+            await ctx.reply(`❌ Ping2 failed: ${e.message}`);
         }
     }
 };
