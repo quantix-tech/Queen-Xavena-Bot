@@ -73,7 +73,7 @@ export default {
     command: 'tovid',
     aliases: ['tovideo', 'stickertovid'],
     description: 'Convert an animated sticker to an MP4 video',
-    category: 'Tools',
+    category: 'Sticker',
     ownerOnly: false,
     usage: 'tovid (reply to an animated sticker)',
 
