@@ -1,5 +1,5 @@
 import WebP from 'node-webpmux';
-import { execFile, spawn } from 'child_process';
+import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -9,34 +9,14 @@ import { getPrefix } from '../../lib/config.js';
 
 const FFMPEG = ffmpegPath;
 
-// Stage 1: Try direct conversion (ONLY for static stickers)
-const tryDirectConvert = (webpPath, mp4Path) =>
-    new Promise((resolve, reject) => {
-        execFile(FFMPEG, [
-            '-y',
-            '-i', webpPath,
-            '-vf', "scale='trunc(iw/2)*2:trunc(ih/2)*2'",
-            '-c:v', 'libx264',
-            '-pix_fmt', 'yuv420p',
-            '-movflags', 'faststart',
-            '-preset', 'fast',
-            '-crf', '28',
-            '-an',
-            mp4Path
-        ], { timeout: 30000 }, (err, _stdout, stderr) => {
-            if (err) reject(new Error((stderr || err.message).slice(-300)));
-            else resolve();
-        });
-    });
-
-// Stage 2: Extract raw frames and pipe them to ffmpeg (bypasses broken WebP decoder)
-const tryRawVideoConvert = async (buf, mp4Path) => {
+// Extract raw frames and pipe them to ffmpeg (bypasses broken WebP decoder)
+const convertAnimatedSticker = async (buf, mp4Path) => {
     await WebP.Image.initLib();
     const img = new WebP.Image();
     await img.load(buf);
 
     if (!img.hasAnim || !img.frames || img.frames.length === 0)
-        throw new Error('Sticker has no animation frames.');
+        throw new Error('Sticker has no animation frames. It might be a static sticker.');
 
     const frameCount = img.frames.length;
     const width = img.width;
@@ -108,8 +88,7 @@ export default {
 
         const uid = crypto.randomBytes(4).toString('hex');
         const tmpDir = os.tmpdir();
-        const webpPath = path.join(tmpDir, `qx_stk_${uid}.webp`);
-        const mp4Path = path.join(tmpDir, `qx_vid_${uid}.mp4`);
+        const mp4Path = path.join(tmpDir, `qxvid_${uid}.mp4`);
 
         try {
             // 1. Download the sticker
@@ -119,39 +98,16 @@ export default {
             }
 
             const buf = media.buffer;
-            fs.writeFileSync(webpPath, buf);
 
-            // 2. Check if it's animated using node-webpmux
-            await WebP.Image.initLib();
-            const img = new WebP.Image();
-            await img.load(buf);
-            const isAnimated = img.hasAnim && img.frames && img.frames.length > 0;
-
-            let stage1Worked = false;
-            
-            // Only try direct conversion if it's a static sticker
-            if (!isAnimated) {
-                try {
-                    await tryDirectConvert(webpPath, mp4Path);
-                    if (fs.existsSync(mp4Path) && fs.statSync(mp4Path).size > 0) {
-                        stage1Worked = true;
-                    }
-                } catch (_) {}
-            }
-
-            // 3. If it's animated (or Stage 1 failed), use the raw frame pipeline
-            if (!stage1Worked) {
-                if (fs.existsSync(mp4Path)) fs.unlinkSync(mp4Path);
-                if (!isAnimated) throw new Error('This is a static sticker. It cannot be converted to a video.');
-                await tryRawVideoConvert(buf, mp4Path);
-            }
+            // 2. Always use the raw frame pipeline
+            await convertAnimatedSticker(buf, mp4Path);
 
             if (!fs.existsSync(mp4Path) || fs.statSync(mp4Path).size === 0) {
                 await ctx.react('❌');
                 return ctx.reply('❌ Conversion produced an empty file.');
             }
 
-            // 4. Send the video
+            // 3. Send the video
             const vidBuf = fs.readFileSync(mp4Path);
             await sock.sendMessage(m.key.remoteJid, {
                 video: vidBuf,
@@ -166,7 +122,6 @@ export default {
             await ctx.react('❌');
             await ctx.reply(`❌ Conversion failed: ${e.message.slice(0, 200)}`);
         } finally {
-            try { if (fs.existsSync(webpPath)) fs.unlinkSync(webpPath); } catch (_) {}
             try { if (fs.existsSync(mp4Path)) fs.unlinkSync(mp4Path); } catch (_) {}
         }
     }
