@@ -24,53 +24,51 @@ export default {
         }
 
         if (!targetJid) {
-            return ctx.reply(`💸 *Transfer*\n\nUsage: \`${prefix}give @user <amount>\`\nOr reply to their message with \`${prefix}give <amount>\``);
+            return ctx.reply(`💸 *Transfer*\n\nUsage: \`${prefix}give @user <amount>\``);
         }
 
         const targetId = extractRawId(targetJid);
-        if (targetId === senderId) {
-            return ctx.reply('❌ You cannot gift yourself.');
-        }
+        if (targetId === senderId) return ctx.reply('❌ You cannot gift yourself.');
 
         const amount = parseInt(args[args.length - 1]);
-        if (isNaN(amount) || amount <= 0) {
-            return ctx.reply('❌ Please provide a valid amount.');
-        }
+        if (isNaN(amount) || amount <= 0) return ctx.reply('❌ Provide a valid amount.');
 
         const isSupreme = await isSupremeOwner(m, sock);
         const senderUser = getUser(senderId);
 
         if (!isSupreme && senderUser.wallet < amount) {
-            return ctx.reply(`❌ You don't have enough coins.\n*Your Wallet:* ${senderUser.wallet.toLocaleString()}`);
+            return ctx.reply(`❌ Not enough coins. Wallet: ${senderUser.wallet.toLocaleString()}`);
         }
 
         if (!isSupreme) removeCoins(senderId, amount);
         addCoins(targetId, amount);
 
-        // 👇 USE GROUP METADATA TO GET THE EXACT JID FOR TAGGING
-        let mentionJid = targetJid;
-        let displayId = targetId;
+        // 👇 GET NAMES FROM GROUP METADATA 
+        let senderName = senderId;
+        let targetName = targetId;
+        let targetMentionJid = targetJid;
 
         if (jid.endsWith('@g.us')) {
             try {
                 const metadata = await getGroupMetadata(sock, jid);
-                const participant = metadata.participants.find(p => 
-                    extractRawId(p.id) === targetId || 
-                    (p.phoneNumber && extractRawId(p.phoneNumber) === targetId)
-                );
-                if (participant) {
-                    mentionJid = participant.id; // Use the exact ID from the group (can be @lid or @s.whatsapp.net)
-                    displayId = extractRawId(participant.id);
+                
+                const senderP = metadata.participants.find(p => extractRawId(p.id) === senderId);
+                if (senderP) senderName = senderP.notify || senderP.name || senderId;
+
+                const targetP = metadata.participants.find(p => extractRawId(p.id) === targetId);
+                if (targetP) {
+                    targetName = targetP.notify || targetP.name || targetId;
+                    targetMentionJid = targetP.id;
                 }
             } catch (e) {}
         }
 
         return ctx.reply(
             `✅ *Transfer Successful!*\n\n` +
-            `📤 *From:* @${senderId}\n` +
-            `📥 *To:* @${displayId}\n` +
+            `📤 *From:* @${senderName}\n` +
+            `📥 *To:* @${targetName}\n` +
             `💰 *Amount:* ${amount.toLocaleString()} coins`,
-            { mentions: [senderJid, mentionJid] }
+            { mentions: [senderJid, targetMentionJid] }
         );
     }
 };
