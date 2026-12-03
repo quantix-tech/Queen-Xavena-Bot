@@ -1,39 +1,66 @@
 import sharp from 'sharp';
 import { getPrefix } from '../../lib/config.js';
 import { getAllUsers } from '../../lib/economy.js';
+import { isSupremeOwner } from '../../lib/utils.js';
 
 export default {
     command: 'leaderboard',
-    aliases: ['lb'],
+    aliases: ['lb', 'top'],
     description: 'View the richest players',
     category: 'Economy',
     ownerOnly: false,
     usage: 'leaderboard',
 
     async execute(sock, m, args, ctx) {
+        const jid = m.key.remoteJid;
         const users = getAllUsers();
         
+        // Check if the caller is the Supreme Owner
+        const isSupreme = await isSupremeOwner(m, sock);
+        const supremeId = String(m.key.participant || m.key.remoteJid).split('@')[0].split(':')[0];
+
         // Sort by wallet + bank
         const sorted = Object.entries(users)
             .map(([id, data]) => ({ 
                 id, 
                 net: (data.wallet || 0) + (data.bank || 0),
-                wins: data.wins || 0
+                isOwner: id === supremeId && isSupreme
             }))
-            .sort((a, b) => b.net - a.net)
+            .sort((a, b) => {
+                // Keep owner at #1 regardless of money
+                if (a.isOwner) return -1;
+                if (b.isOwner) return 1;
+                return b.net - a.net;
+            })
             .slice(0, 10);
 
         if (sorted.length === 0) {
             return ctx.reply('📊 No economy data yet. Be the first to use `.daily`!');
         }
 
+        // Build name map from group metadata
+        let nameMap = {};
+        if (jid.endsWith('@g.us')) {
+            try {
+                const metadata = await sock.groupMetadata(jid);
+                metadata.participants.forEach(p => {
+                    const pId = String(p.id).split('@')[0].split(':')[0];
+                    nameMap[pId] = p.notify || p.name || pId;
+                });
+            } catch (e) {}
+        }
+
         // ─── RENDER SVG ───
         const rows = sorted.map((u, i) => {
             const rankEmoji = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
+            const displayName = u.isOwner ? '👑 SUPREME OWNER' : (nameMap[u.id] || 'Unknown User');
+            const netWorth = u.isOwner ? '∞' : u.net.toLocaleString();
+            const color = u.isOwner ? '#ffd166' : (i === 0 ? '#00e5ff' : '#ffffff');
+            
             return `
                 <text x="100" y="${220 + i * 55}" font-family="Arial, sans-serif" font-size="24" font-weight="bold" fill="#ffd166">${rankEmoji}</text>
-                <text x="180" y="${220 + i * 55}" font-family="Arial, sans-serif" font-size="22" fill="#ffffff">@${u.id}</text>
-                <text x="700" y="${220 + i * 55}" font-family="Arial, sans-serif" font-size="22" font-weight="bold" fill="#06d6a0" text-anchor="end">${u.net.toLocaleString()}</text>
+                <text x="180" y="${220 + i * 55}" font-family="Arial, sans-serif" font-size="22" font-weight="bold" fill="${color}">${displayName}</text>
+                <text x="700" y="${220 + i * 55}" font-family="Arial, sans-serif" font-size="22" font-weight="bold" fill="#06d6a0" text-anchor="end">${netWorth}</text>
             `;
         }).join('');
 
@@ -66,7 +93,7 @@ export default {
 
         try {
             const buffer = await sharp(Buffer.from(svg)).png().toBuffer();
-            await sock.sendMessage(m.key.remoteJid, {
+            await sock.sendMessage(jid, {
                 image: buffer,
                 caption: `🏆 *Leaderboard Updated!*`
             }, { quoted: m });
