@@ -1,5 +1,62 @@
 import { getPrefix } from '../../lib/config.js';
 import gplay from 'google-play-scraper';
+import axios from 'axios';
+
+// ─── PLAY STORE SCRAPING WITH DIFFERENT HEADERS ───
+// Play Store dey block default axios headers, so we rotate Android headers
+const HEADER_SETS = [
+    {
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Accept-Encoding': 'gzip, deflate, br',
+        'Referer': 'https://play.google.com/',
+        'Sec-Ch-Ua': '"Not_A Brand";v="8", "Chromium";v="120", "Google Chrome";v="120"',
+        'Sec-Ch-Ua-Mobile': '?1',
+        'Sec-Ch-Ua-Platform': '"Android"',
+    },
+    {
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 10; SM-G975F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Mobile Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.8',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Referer': 'https://play.google.com/store/search?q=whatsapp&c=apps',
+    },
+    {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    }
+];
+
+async function scrapePlaySize(pkg) {
+    const url = `https://play.google.com/store/apps/details?id=${pkg}&hl=en_US&gl=US`;
+    for (let i = 0; i < HEADER_SETS.length; i++) {
+        try {
+            const res = await axios.get(url, {
+                headers: HEADER_SETS[i],
+                timeout: 20000
+            });
+            const html = res.data;
+
+            let m = html.match(/"downloadSize"\s*:\s*"([^"]+)"/i)
+                || html.match(/"size"\s*:\s*"(\d+(\.\d+)?\s*(MB|GB|KB|M|B))"/i)
+                || html.match(/Download size<\/div>.*?([\d.]+\s*(MB|GB|KB))/is)
+                || html.match(/Size<\/div>.*?([\d.]+\s*(MB|GB|KB))/is);
+
+            if (m) return m[1];
+
+            const idx = html.indexOf('Download size');
+            if (idx !== -1) {
+                const snippet = html.slice(idx, idx + 500);
+                const m2 = snippet.match(/([\d.]+\s*(MB|GB|KB))/i);
+                if (m2) return m2[1];
+            }
+        } catch (e) {
+            console.log(`[appinfo] Header set ${i + 1} failed:`, e.message, e.response?.status);
+        }
+    }
+    return null;
+}
 
 export default {
     command: 'appinfo',
@@ -30,6 +87,13 @@ export default {
                     const detail = await gplay.app({ appId: pkg }).catch(() => top);
 
                     let sizeStr = detail.size || null;
+
+                    // ─── NEW: Play Store scraping with different headers ───
+                    // If gplay no give size or e say "Varies", scrape Play Store page directly
+                    if (!sizeStr || String(sizeStr).toLowerCase().includes('varies')) {
+                        const scraped = await scrapePlaySize(pkg);
+                        if (scraped) sizeStr = scraped;
+                    }
 
                     // If Play no give size, use Aptoide total as estimate for size only
                     if (!sizeStr) {
@@ -166,30 +230,30 @@ export default {
             else text += `📁 *Size:* Varies with device\n`;
             if (downloadsText) text += `⬇️ *Downloads:* ${downloadsText}\n`;
             if (ratingText) text += `⭐ *Rating:* ${ratingText}/5\n`;
-            if (updatedText) text += `📅 *Updated:* ${updatedText}\n`;
-            if (info.developer) text += `👨‍💻 *Developer:* ${info.developer}\n`;
-            else if (info.store) text += `🏪 *Store:* ${info.store}\n`;
-            text += `\n🔗 *Link:* https://play.google.com/store/apps/details?id=${info.package}\n`;
-            text += `\n_Use \`${prefix}apk ${info.name}\` to download._`;
+if (updatedText) text += `📅 *Updated:* ${updatedText}\n`;
+if (info.developer) text += `👨‍💻 *Developer:* ${info.developer}\n`;
+else if (info.store) text += `🏪 *Store:* ${info.store}\n`;
+text += `\n🔗 *Link:* https://play.google.com/store/apps/details?id=${info.package}\n`;
+text += `\n_Use \`${prefix}apk ${info.name}\` to download._`;
 
-            if (info.icon) {
-                try {
-                    await sock.sendMessage(m.key.remoteJid, {
-                        image: { url: info.icon },
-                        caption: text
-                    }, { quoted: m });
-                } catch {
-                    await ctx.reply(text);
-                }
-            } else {
-                await ctx.reply(text);
-            }
-            await ctx.react('✅');
-
-        } catch (err) {
-            console.error('[appinfo]', err);
-            await ctx.react('❌');
-            await ctx.reply(`❌ Failed to fetch app info: ${err.message}`);
-        }
+if (info.icon) {
+    try {
+        await sock.sendMessage(m.key.remoteJid, {
+            image: { url: info.icon },
+            caption: text
+        }, { quoted: m });
+    } catch {
+        await ctx.reply(text);
     }
+} else {
+    await ctx.reply(text);
+}
+await ctx.react('✅');
+
+} catch (err) {
+    console.error('[appinfo]', err);
+    await ctx.react('❌');
+    await ctx.reply(`❌ Failed to fetch app info: ${err.message}`);
+   }
+  }
 };
