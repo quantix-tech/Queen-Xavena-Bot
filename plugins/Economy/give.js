@@ -4,15 +4,16 @@ import { isSupremeOwner, extractRawId } from '../../lib/utils.js';
 
 export default {
     command: 'give',
-    aliases: ['transfer'],
+    aliases: ['transfer', 'gift'],
     description: 'Transfer coins to another user',
     category: 'Economy',
     ownerOnly: false,
     usage: 'give @user <amount>',
 
     async execute(sock, m, args, ctx) {
-        const jid = m.key.remoteJid;
-        const senderId = extractRawId(m.key.participant || m.key.remoteJid);
+        const prefix = getPrefix();
+        const senderJid = m.key.participant || m.key.remoteJid;
+        const senderId = extractRawId(senderJid);
         
         let targetJid = null;
         if (m.message?.extendedTextMessage?.contextInfo?.mentionedJid?.length > 0) {
@@ -22,7 +23,7 @@ export default {
         }
 
         if (!targetJid) {
-            return ctx.reply(`💸 *Transfer*\n\nUsage: \`${getPrefix()}give @user <amount>\``);
+            return ctx.reply(`💸 *Transfer*\n\nUsage: \`${prefix}give @user <amount>\`\nOr reply to their message with \`${prefix}give <amount>\``);
         }
 
         const targetId = extractRawId(targetJid);
@@ -45,8 +46,12 @@ export default {
         if (!isSupreme) removeCoins(senderId, amount);
         addCoins(targetId, amount);
 
-        return ctx.reply(`✅ *Transfer Successful!*\n\n📤 *From:* @${senderId}\n📥 *To:* @${targetId}\n💰 *Amount:* ${amount.toLocaleString()} coins`, {
-            mentions: [m.key.participant || m.key.remoteJid, targetJid]
-        });
+        return ctx.reply(
+            `✅ *Transfer Successful!*\n\n` +
+            `📤 *From:* @${senderId}\n` +
+            `📥 *To:* @${targetId}\n` +
+            `💰 *Amount:* ${amount.toLocaleString()} coins`,
+            { mentions: [senderJid, targetJid] }
+        );
     }
 };
