@@ -36,19 +36,39 @@ export default {
             return ctx.reply('📊 No economy data yet. Be the first to use `.daily`!');
         }
 
-        // Build name map from group metadata
+        // Fetch real names dynamically
         let nameMap = {};
+        
+        // 1. If in a group, we can get names from group metadata
         if (jid.endsWith('@g.us')) {
             try {
                 const metadata = await sock.groupMetadata(jid);
                 metadata.participants.forEach(p => {
-                    // The ID in economy.json is just the raw number
-                    // So we match the raw number from the participant's id
                     const pRawId = extractRawId(p.id);
-                    nameMap[pRawId] = p.notify || p.name || null;
+                    if (p.notify || p.name) nameMap[pRawId] = p.notify || p.name;
                 });
+            } catch (e) {}
+        }
+
+        // 2. For users NOT in the group (or if in DM), try to fetch their name directly from WhatsApp
+        for (const u of sorted) {
+            if (nameMap[u.id]) continue; // Skip if we already have the name
+            if (u.id === supremeId && isSupreme) continue; // Skip Supreme Owner
+
+            try {
+                const targetJid = `${u.id}@s.whatsapp.net`;
+                // Using Baileys fetchStatus to get their profile name
+                const status = await sock.fetchStatus(targetJid);
+                if (status && status.status) {
+                    // Baileys sometimes returns their push name in the status object
+                    nameMap[u.id] = status.status;
+                } else {
+                    // Fallback to trying to get the business profile or contacts
+                    const biz = await sock.getBusinessProfile(targetJid);
+                    if (biz && biz.description) nameMap[u.id] = biz.description;
+                }
             } catch (e) {
-                console.error('[leaderboard] metadata fetch failed:', e.message);
+                // If all fails, we use the number
             }
         }
 
@@ -56,8 +76,9 @@ export default {
         const rows = sorted.map((u, i) => {
             const rankEmoji = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
             
-            // Get the name from map, or fallback
-            let displayName = u.isOwner ? '👑 SUPREME OWNER' : (nameMap[u.id] || 'Unknown User');
+            let displayName = u.isOwner ? '👑 SUPREME OWNER' : (nameMap[u.id] || `+${u.id}`);
+            // Truncate long names so they don't overlap the net worth
+            if (displayName.length > 20) displayName = displayName.substring(0, 18) + '...';
             
             const netWorth = u.isOwner ? '∞' : u.net.toLocaleString();
             const color = u.isOwner ? '#ffd166' : (i === 0 ? '#00e5ff' : '#ffffff');
