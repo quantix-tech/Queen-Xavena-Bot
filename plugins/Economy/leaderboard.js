@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { getPrefix } from '../../lib/config.js';
 import { getAllUsers } from '../../lib/economy.js';
-import { isSupremeOwner } from '../../lib/utils.js';
+import { isSupremeOwner, extractRawId } from '../../lib/utils.js';
 
 export default {
     command: 'leaderboard',
@@ -15,9 +15,8 @@ export default {
         const jid = m.key.remoteJid;
         const users = getAllUsers();
         
-        // Check if the caller is the Supreme Owner
         const isSupreme = await isSupremeOwner(m, sock);
-        const supremeId = String(m.key.participant || m.key.remoteJid).split('@')[0].split(':')[0];
+        const supremeId = extractRawId(m.key.participant || m.key.remoteJid);
 
         // Sort by wallet + bank
         const sorted = Object.entries(users)
@@ -27,7 +26,6 @@ export default {
                 isOwner: id === supremeId && isSupreme
             }))
             .sort((a, b) => {
-                // Keep owner at #1 regardless of money
                 if (a.isOwner) return -1;
                 if (b.isOwner) return 1;
                 return b.net - a.net;
@@ -44,16 +42,23 @@ export default {
             try {
                 const metadata = await sock.groupMetadata(jid);
                 metadata.participants.forEach(p => {
-                    const pId = String(p.id).split('@')[0].split(':')[0];
-                    nameMap[pId] = p.notify || p.name || pId;
+                    // The ID in economy.json is just the raw number
+                    // So we match the raw number from the participant's id
+                    const pRawId = extractRawId(p.id);
+                    nameMap[pRawId] = p.notify || p.name || null;
                 });
-            } catch (e) {}
+            } catch (e) {
+                console.error('[leaderboard] metadata fetch failed:', e.message);
+            }
         }
 
         // ─── RENDER SVG ───
         const rows = sorted.map((u, i) => {
             const rankEmoji = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
-            const displayName = u.isOwner ? '👑 SUPREME OWNER' : (nameMap[u.id] || 'Unknown User');
+            
+            // Get the name from map, or fallback
+            let displayName = u.isOwner ? '👑 SUPREME OWNER' : (nameMap[u.id] || 'Unknown User');
+            
             const netWorth = u.isOwner ? '∞' : u.net.toLocaleString();
             const color = u.isOwner ? '#ffd166' : (i === 0 ? '#00e5ff' : '#ffffff');
             
