@@ -3,10 +3,11 @@ import axios from 'axios';
 import { getUser, getAllUsers } from '../../lib/economy.js';
 import { getPrefix } from '../../lib/config.js';
 import { getRealJid, extractRawId, isSupremeOwner } from '../../lib/utils.js';
+import { getItem } from '../../lib/shopItems.js';
 
 export default {
     command: 'profile',
-    aliases: ['bal', 'balance'],
+    aliases: ['bal', 'balance', 'me'],
     description: 'View your economy profile card',
     category: 'Economy',
     ownerOnly: false,
@@ -17,10 +18,14 @@ export default {
         const jid = m.key.remoteJid;
         
         let targetJid = m.key.participant || m.key.remoteJid;
+        let isSelf = true;
+
         if (m.message?.extendedTextMessage?.contextInfo?.mentionedJid?.length > 0) {
             targetJid = m.message.extendedTextMessage.contextInfo.mentionedJid[0];
+            isSelf = false;
         } else if (ctx.quoted) {
             targetJid = ctx.quoted.sender;
+            isSelf = false;
         }
 
         const rawId = extractRawId(targetJid);
@@ -33,10 +38,12 @@ export default {
         
         const rank = sorted.findIndex(u => u.id === rawId) + 1;
 
-        // Check if viewing user is the Supreme Owner
-        const isSupreme = await isSupremeOwner(m, sock) && (rawId === extractRawId(m.key.participant || m.key.remoteJid) || rawId === extractRawId(m.key.remoteJid));
+        // Check if viewed user is supreme
+        const isSupreme = await isSupremeOwner(m, sock) && isSelf;
 
         let ppBuffer = null;
+        let displayName = rawId;
+        
         try {
             const ppUrl = await sock.profilePictureUrl(targetJid, 'image');
             const res = await axios.get(ppUrl, { responseType: 'arraybuffer' });
@@ -48,17 +55,45 @@ export default {
             });
         }
 
-        const displayName = m.pushName || 'User';
+        // Try to fetch the user's actual WhatsApp Name
+        try {
+            if (m.key.remoteJid.endsWith('@g.us')) {
+                const metadata = await sock.groupMetadata(m.key.remoteJid);
+                const participant = metadata.participants.find(p => p.id === targetJid);
+                if (participant?.notify || participant?.name) {
+                    displayName = participant.notify || participant.name;
+                }
+            } else if (isSelf && m.pushName) {
+                displayName = m.pushName;
+            }
+        } catch (err) {}
+
         const afkStatus = user.afk ? 'yes 🛑' : 'no ✅';
-        
         const escapeSvg = (str) => String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
         const walletDisplay = isSupreme ? '∞' : user.wallet.toLocaleString();
         const bankDisplay = isSupreme ? '∞' : user.bank.toLocaleString();
         const netWorth = isSupreme ? '∞' : (user.wallet + user.bank).toLocaleString();
 
+        // 👇 BUILD INVENTORY ROW
+        const invKeys = Object.keys(user.inventory || {});
+        let inventoryMarkup = '';
+        let invText = '_Empty_';
+        
+        if (invKeys.length > 0) {
+            invText = invKeys.map(k => {
+                const item = getItem(k);
+                const count = user.inventory[k];
+                return `${item ? item.name : k} (x${count})`;
+            }).join(', ');
+            
+            // Wrap text to fit the SVG
+            const wrapInv = invText.length > 55 ? invText.substring(0, 55) + '...' : invText;
+            inventoryMarkup = `<text x="280" y="410" font-family="Arial, sans-serif" font-size="14" fill="#e3dfbb">${escapeSvg(wrapInv)}</text>`;
+        }
+
         const svg = `
-        <svg width="800" height="450" xmlns="http://www.w3.org/2000/svg">
+        <svg width="800" height="480" xmlns="http://www.w3.org/2000/svg">
             <defs>
                 <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
                     <stop offset="0%" stop-color="#0a0a0a"/>
@@ -69,8 +104,8 @@ export default {
                     <stop offset="100%" stop-color="#9c27b0"/>
                 </linearGradient>
             </defs>
-            <rect width="800" height="450" rx="30" fill="url(#bg)"/>
-            <rect x="5" y="5" width="790" height="440" rx="25" fill="none" stroke="url(#accent)" stroke-width="2"/>
+            <rect width="800" height="480" rx="30" fill="url(#bg)"/>
+            <rect x="5" y="5" width="790" height="470" rx="25" fill="none" stroke="url(#accent)" stroke-width="2"/>
             <circle cx="150" cy="225" r="95" fill="none" stroke="url(#accent)" stroke-width="5"/>
         </svg>
         `;
@@ -86,7 +121,7 @@ export default {
             const baseImage = sharp(Buffer.from(svg));
             
             const overlaySvg = `
-            <svg width="800" height="450" xmlns="http://www.w3.org/2000/svg">
+            <svg width="800" height="480" xmlns="http://www.w3.org/2000/svg">
                 <text x="280" y="100" font-family="Arial, sans-serif" font-size="36" font-weight="bold" fill="#ffffff">${escapeSvg(displayName)}</text>
                 <text x="280" y="140" font-family="Arial, sans-serif" font-size="20" fill="#00e5ff">@${rawId}</text>
                 
@@ -105,7 +140,12 @@ export default {
                 <rect x="260" y="290" width="500" height="40" rx="10" fill="#111" stroke="#333" stroke-width="1"/>
                 <text x="280" y="316" font-family="Arial, sans-serif" font-size="16" fill="#888">Status</text>
                 <text x="740" y="316" font-family="Arial, sans-serif" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="end">${afkStatus}</text>
-                <text x="400" y="400" font-family="Arial, sans-serif" font-size="14" fill="#555" text-anchor="middle">QUEEN XAVENA · ECONOMY SYSTEM</text>
+
+                <rect x="260" y="350" width="500" height="70" rx="10" fill="#111" stroke="#333" stroke-width="1"/>
+                <text x="280" y="380" font-family="Arial, sans-serif" font-size="16" fill="#888">🎒 Inventory</text>
+                ${inventoryMarkup}
+
+                <text x="400" y="450" font-family="Arial, sans-serif" font-size="14" fill="#555" text-anchor="middle">QUEEN XAVENA · ECONOMY SYSTEM</text>
             </svg>
             `;
 
