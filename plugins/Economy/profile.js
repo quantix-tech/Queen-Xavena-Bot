@@ -37,13 +37,12 @@ export default {
             .sort((a, b) => b.net - a.net);
         
         const rank = sorted.findIndex(u => u.id === rawId) + 1;
-
-        // Check if viewed user is supreme
         const isSupreme = await isSupremeOwner(m, sock) && isSelf;
 
+        // ─── FETCH NAME & AVATAR ───
         let ppBuffer = null;
-        let displayName = rawId;
-        
+        let displayName = rawId; // Fallback to number
+
         try {
             const ppUrl = await sock.profilePictureUrl(targetJid, 'image');
             const res = await axios.get(ppUrl, { responseType: 'arraybuffer' });
@@ -55,18 +54,34 @@ export default {
             });
         }
 
-        // Try to fetch the user's actual WhatsApp Name
-        try {
-            if (m.key.remoteJid.endsWith('@g.us')) {
-                const metadata = await sock.groupMetadata(m.key.remoteJid);
-                const participant = metadata.participants.find(p => p.id === targetJid);
-                if (participant?.notify || participant?.name) {
-                    displayName = participant.notify || participant.name;
+        // 1. If it's yourself, use pushName
+        if (isSelf && m.pushName) {
+            displayName = m.pushName;
+        } 
+        // 2. If in a group, find them in metadata
+        else if (jid.endsWith('@g.us')) {
+            try {
+                const metadata = await sock.groupMetadata(jid);
+                const participant = metadata.participants.find(p => 
+                    p.id === targetJid || 
+                    p.phoneNumber === targetJid || 
+                    extractRawId(p.id) === rawId
+                );
+                if (participant) {
+                    displayName = participant.notify || participant.name || rawId;
                 }
-            } else if (isSelf && m.pushName) {
-                displayName = m.pushName;
-            }
-        } catch (err) {}
+            } catch (err) {}
+        } 
+        // 3. If not in a group, try Baileys fetchStatus
+        else {
+            try {
+                const status = await sock.fetchStatus(targetJid);
+                if (status && status.setAt) {
+                    // If they have a status, use the name from it if available
+                    // (Baileys doesn't always return the name, but we try)
+                }
+            } catch (err) {}
+        }
 
         const afkStatus = user.afk ? 'yes 🛑' : 'no ✅';
         const escapeSvg = (str) => String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -75,7 +90,7 @@ export default {
         const bankDisplay = isSupreme ? '∞' : user.bank.toLocaleString();
         const netWorth = isSupreme ? '∞' : (user.wallet + user.bank).toLocaleString();
 
-        // 👇 BUILD INVENTORY ROW
+        // Inventory Row
         const invKeys = Object.keys(user.inventory || {});
         let inventoryMarkup = '';
         let invText = '_Empty_';
@@ -87,7 +102,6 @@ export default {
                 return `${item ? item.name : k} (x${count})`;
             }).join(', ');
             
-            // Wrap text to fit the SVG
             const wrapInv = invText.length > 55 ? invText.substring(0, 55) + '...' : invText;
             inventoryMarkup = `<text x="280" y="410" font-family="Arial, sans-serif" font-size="14" fill="#e3dfbb">${escapeSvg(wrapInv)}</text>`;
         }
