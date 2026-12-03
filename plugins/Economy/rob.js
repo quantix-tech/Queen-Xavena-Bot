@@ -24,98 +24,77 @@ export default {
             targetJid = ctx.quoted.sender;
         }
 
-        if (!targetJid) {
-            return ctx.reply(`🦹 *Robbery*\n\nUsage: \`${prefix}rob @user\``);
-        }
+        if (!targetJid) return ctx.reply(`🦹 *Robbery*\n\nUsage: \`${prefix}rob @user\``);
 
         const targetId = extractRawId(targetJid);
-        
-        if (targetId === senderId) {
-            return ctx.reply('❌ You cannot rob yourself.');
-        }
-
-        if (targetId === extractRawId(sock.user.id)) {
-            return ctx.reply('❌ You cannot rob the bot.');
-        }
+        if (targetId === senderId) return ctx.reply('❌ You cannot rob yourself.');
+        if (targetId === extractRawId(sock.user.id)) return ctx.reply('❌ You cannot rob the bot.');
 
         const senderUser = getUser(senderId);
         const targetUser = getUser(targetId);
 
-        // 👇 USE GROUP METADATA TO GET THE EXACT JID FOR TAGGING
-        let mentionJid = targetJid;
-        let displayId = targetId;
+        // 👇 GET NAME FROM GROUP METADATA
+        let targetName = targetId;
+        let targetMentionJid = targetJid;
 
         if (jid.endsWith('@g.us')) {
             try {
                 const metadata = await getGroupMetadata(sock, jid);
-                const participant = metadata.participants.find(p => 
-                    extractRawId(p.id) === targetId || 
-                    (p.phoneNumber && extractRawId(p.phoneNumber) === targetId)
-                );
-                if (participant) {
-                    mentionJid = participant.id;
-                    displayId = extractRawId(participant.id);
+                const targetP = metadata.participants.find(p => extractRawId(p.id) === targetId);
+                if (targetP) {
+                    targetName = targetP.notify || targetP.name || targetId;
+                    targetMentionJid = targetP.id;
                 }
             } catch (e) {}
         }
 
         if (targetUser.wallet < 100) {
             return ctx.reply(
-                `🕵️ *Target is broke!*\n\n@${displayId} only has ${targetUser.wallet} coins in their wallet. Not worth the effort.`,
-                { mentions: [mentionJid] }
+                `🕵️ *Target is broke!*\n\n@${targetName} only has ${targetUser.wallet} coins. Not worth it.`,
+                { mentions: [targetMentionJid] }
             );
         }
 
-        // Check for Target's Shield
+        // Shield check
         if (targetUser.inventory['shield'] && targetUser.inventory['shield'] > 0) {
             removeItem(targetId, 'shield');
-            
             const penalty = isSupreme ? 0 : Math.floor(senderUser.wallet * 0.10);
-            if (!isSupreme && penalty > 0) {
-                removeCoins(senderId, penalty);
-            }
+            if (!isSupreme && penalty > 0) removeCoins(senderId, penalty);
 
             return ctx.reply(
-                `🛡️ *Robbery Failed!*\n\n@${displayId} had a *Shield* which blocked your attempt! The shield broke, and you lost *${penalty.toLocaleString()} coins* as a penalty.`,
-                { mentions: [mentionJid] }
+                `🛡️ *Robbery Failed!*\n\n@${targetName} had a *Shield*! Shield broke, and you lost *${penalty.toLocaleString()} coins*.`,
+                { mentions: [targetMentionJid] }
             );
         }
 
-        // Calculate Success Rate
+        // Success roll
         const hasClover = senderUser.inventory['clover'] && senderUser.inventory['clover'] > 0;
         const successRate = hasClover ? 0.55 : 0.40;
         const isSuccess = Math.random() < successRate;
 
         if (isSuccess) {
             const stealPercent = Math.random() * (0.25 - 0.10) + 0.10;
-            let stolenAmount = Math.floor(targetUser.wallet * stealPercent);
-            
-            if (stolenAmount > 5000) stolenAmount = 5000;
+            let stolenAmount = Math.min(Math.floor(targetUser.wallet * stealPercent), 5000);
             if (stolenAmount < 10) stolenAmount = 10;
 
             removeCoins(targetId, stolenAmount);
             if (!isSupreme) addCoins(senderId, stolenAmount);
-
             senderUser.wins += 1;
             saveUser(senderId, senderUser);
 
             return ctx.reply(
-                `🦹 *Robbery Successful!*\n\nYou robbed @${displayId} and got away with *${stolenAmount.toLocaleString()} coins*!\n\n${hasClover ? '🍀 _Your Lucky Clover helped you!_ ' : ''}`,
-                { mentions: [mentionJid] }
+                `🦹 *Robbery Successful!*\n\nYou robbed @${targetName} and got away with *${stolenAmount.toLocaleString()} coins*!${hasClover ? '\n🍀 _Clover bonus applied._' : ''}`,
+                { mentions: [targetMentionJid] }
             );
         } else {
             const penalty = isSupreme ? 0 : Math.floor(senderUser.wallet * 0.10);
-            
-            if (!isSupreme && penalty > 0) {
-                removeCoins(senderId, penalty);
-            }
-
+            if (!isSupreme && penalty > 0) removeCoins(senderId, penalty);
             senderUser.losses += 1;
             saveUser(senderId, senderUser);
 
             return ctx.reply(
-                `🚨 *Robbery Failed!*\n\n@${displayId} caught you trying to rob them! You fled the scene and dropped *${penalty.toLocaleString()} coins* in the process.`,
-                { mentions: [mentionJid] }
+                `🚨 *Robbery Failed!*\n\n@${targetName} caught you! You dropped *${penalty.toLocaleString()} coins* running away.`,
+                { mentions: [targetMentionJid] }
             );
         }
     }
