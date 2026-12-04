@@ -28,7 +28,8 @@ export default {
             isSelf = false;
         }
 
-        const rawId = extractRawId(targetJid);
+        // 👇 THE ONLY FIX: Resolve to phone number for consistent DB identity
+        const rawId = await getRealJid(targetJid, sock);
         const user = getUser(rawId);
         const allUsers = getAllUsers();
 
@@ -62,7 +63,8 @@ export default {
                 const participant = metadata.participants.find(p =>
                     p.id === targetJid ||
                     p.phoneNumber === targetJid ||
-                    extractRawId(p.id) === rawId
+                    extractRawId(p.id) === rawId ||
+                    (p.phoneNumber && extractRawId(p.phoneNumber) === rawId)
                 );
                 if (participant) {
                     displayName = participant.notify || participant.name || rawId;
@@ -82,13 +84,13 @@ export default {
         const bankDisplay = isSupreme ? '∞' : user.bank.toLocaleString();
         const netWorth = isSupreme ? '∞' : (user.wallet + user.bank).toLocaleString();
 
-        // ─── FIXED: Stamina and entertainment bar - clamped + safe fallback ───
+        // ─── Stamina and entertainment bar - clamped + safe fallback ───
         const staminaVal = user.stamina ?? 100;
         const entVal = user.entertainment ?? 100;
         const staminaWidth = Math.max(0, Math.min(180, Math.floor((staminaVal / 100) * 180)));
         const entWidth = Math.max(0, Math.min(180, Math.floor((entVal / 100) * 180)));
 
-        // ─── FIXED: Inventory Row ───
+        // ─── Inventory Row ───
         const invKeys = Object.keys(user.inventory || {});
         let inventoryMarkup = '';
         let invText = '_Empty_';
@@ -101,13 +103,11 @@ export default {
             }).join(', ');
 
             const wrapInv = invText.length > 55 ? invText.substring(0, 55) + '...' : invText;
-            // FIXED: Inventory text now for y=466, inside its own box, no overlap
             inventoryMarkup = `<text x="400" y="466" font-family="Arial, sans-serif" font-size="14" fill="#e3dfbb">${escapeSvg(wrapInv)}</text>`;
         } else {
             inventoryMarkup = `<text x="400" y="466" font-family="Arial, sans-serif" font-size="14" fill="#888">_Empty_</text>`;
         }
 
-        // ─── FIXED: Height increased to 520 so nothing overlaps ───
         const svg = `
         <svg width="800" height="520" xmlns="http://www.w3.org/2000/svg">
             <defs>
