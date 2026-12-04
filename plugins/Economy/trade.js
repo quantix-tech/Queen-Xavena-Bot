@@ -1,9 +1,9 @@
 import { getPrefix } from '../../lib/config.js';
 import { getUser, addCoins, removeCoins, addItem, removeItem } from '../../lib/economy.js';
 import { getItem } from '../../lib/shopItems.js';
-import { extractRawId, getRealJid, getGroupMetadata } from '../../lib/utils.js';
+import { extractRawId, getGroupMetadata } from '../../lib/utils.js';
 
-const activeTrades = new Map(); // jid -> { sender, target, itemId, qty, coins, timeout }
+const activeTrades = new Map();
 
 export default {
     command: 'trade',
@@ -17,7 +17,7 @@ export default {
         const prefix = getPrefix();
         const jid = m.key.remoteJid;
         const senderJid = m.key.participant || m.key.remoteJid;
-        const senderId = await getRealJid(senderJid, sock);
+        const senderId = extractRawId(senderJid);
 
         const action = args[0]?.toLowerCase();
 
@@ -34,14 +34,12 @@ export default {
             activeTrades.delete(jid);
 
             if (action === 'reject') {
-                return ctx.reply(`❌ *Trade Rejected*\n\n@${trade.senderId} your offer was declined.`, { mentions: [trade.senderJid] });
+                return ctx.reply(`❌ *Trade Rejected*\n\n${trade.senderName} your offer was declined.`);
             }
 
-            // Execute the trade
             const senderUser = getUser(trade.senderId);
             const targetUser = getUser(trade.target);
 
-            // Check if sender still has items
             if (trade.itemId && (!senderUser.inventory[trade.itemId] || senderUser.inventory[trade.itemId] < trade.qty)) {
                 return ctx.reply('❌ Trade failed: Sender no longer has the item.');
             }
@@ -49,7 +47,6 @@ export default {
                 return ctx.reply('❌ Trade failed: Sender no longer has the coins.');
             }
 
-            // Execute
             if (trade.itemId) {
                 for (let i = 0; i < trade.qty; i++) {
                     removeItem(trade.senderId, trade.itemId);
@@ -63,11 +60,10 @@ export default {
 
             return ctx.reply(
                 `✅ *Trade Complete!*\n\n` +
-                `📤 *From:* @${trade.senderId}\n` +
-                `📥 *To:* @${trade.target}\n\n` +
+                `📤 *From:* ${trade.senderName}\n` +
+                `📥 *To:* ${trade.targetName}\n\n` +
                 (trade.itemId ? `🎁 *Item:* ${getItem(trade.itemId).name} (x${trade.qty})\n` : '') +
-                (trade.coins > 0 ? `💰 *Coins:* ${trade.coins.toLocaleString()}\n` : ''),
-                { mentions: [trade.senderJid, trade.targetJid] }
+                (trade.coins > 0 ? `💰 *Coins:* ${trade.coins.toLocaleString()}\n` : '')
             );
         }
 
@@ -80,13 +76,12 @@ export default {
         }
 
         if (!targetJid) {
-            return ctx.reply(`🤝 *Trade*\n\nUsage: \`${prefix}trade @user <item> [qty]\`\nOr: \`${prefix}trade @user <amount>c\` for coins\n\n_Examples:_\n\`${prefix}trade @john lambo\`\n\`${prefix}trade @john lambo 2\`\n\`${prefix}trade @john 5000c\``);
+            return ctx.reply(`🤝 *Trade*\n\nUsage: \`${prefix}trade @user <item> [qty]\`\nOr: \`${prefix}trade @user <amount>c\`\n\n_Examples:_\n\`${prefix}trade @john lambo\`\n\`${prefix}trade @john 5000c\``);
         }
 
-        const targetId = await getRealJid(targetJid, sock);
+        const targetId = extractRawId(targetJid);
         if (targetId === senderId) return ctx.reply('❌ You cannot trade with yourself.');
 
-        // Parse item or coins
         let itemId = null;
         let qty = 1;
         let coins = 0;
@@ -97,14 +92,13 @@ export default {
             if (isNaN(coins) || coins <= 0) return ctx.reply('❌ Invalid coin amount.');
         } else {
             itemId = args.find(a => getItem(a.toLowerCase()))?.toLowerCase();
-            if (!itemId) return ctx.reply('❌ Invalid item. Check `.shop` for available items.');
+            if (!itemId) return ctx.reply('❌ Invalid item. Check `.shop`.');
             
             const qtyArg = args.find(a => /^\d+$/.test(a));
             if (qtyArg) qty = parseInt(qtyArg);
             if (qty < 1) return ctx.reply('❌ Quantity must be at least 1.');
         }
 
-        // Verify sender owns the item
         const senderUser = getUser(senderId);
         if (itemId) {
             if (!senderUser.inventory[itemId] || senderUser.inventory[itemId] < qty) {
@@ -116,44 +110,44 @@ export default {
             }
         }
 
-        // Get target name
+        // Fetch names from group metadata (for display only, no tags)
+        let senderName = senderId;
         let targetName = targetId;
-        let targetMentionJid = targetJid;
+        
         if (jid.endsWith('@g.us')) {
             try {
                 const metadata = await getGroupMetadata(sock, jid);
-                const targetP = metadata.participants.find(p => extractRawId(p.id) === targetId || (p.phoneNumber && extractRawId(p.phoneNumber) === targetId));
-                if (targetP) {
-                    targetName = targetP.notify || targetP.name || targetId;
-                    targetMentionJid = targetP.id;
-                }
+                
+                const senderP = metadata.participants.find(p => extractRawId(p.id) === senderId);
+                if (senderP) senderName = senderP.notify || senderP.name || senderId;
+                
+                const targetP = metadata.participants.find(p => extractRawId(p.id) === targetId);
+                if (targetP) targetName = targetP.notify || targetP.name || targetId;
             } catch (e) {}
         }
 
-        // Create pending trade
         const trade = {
             senderId,
-            senderJid,
+            senderName,
             target: targetId,
-            targetJid: targetMentionJid,
+            targetName,
             itemId,
             qty,
             coins,
             timeout: setTimeout(() => {
                 activeTrades.delete(jid);
-                sock.sendMessage(jid, { text: `⏰ *Trade Expired*\n\nThe trade offer between @${senderId} and @${targetName} expired.`, mentions: [senderJid, targetMentionJid] }).catch(() => {});
-            }, 60000) // 60s expiry
+                sock.sendMessage(jid, { text: `⏰ *Trade Expired*\n\nOffer between ${senderName} and ${targetName} expired.` }).catch(() => {});
+            }, 60000)
         };
         activeTrades.set(jid, trade);
 
         return ctx.reply(
             `🤝 *TRADE OFFER*\n\n` +
-            `📤 *From:* @${senderId}\n` +
-            `📥 *To:* @${targetName}\n\n` +
+            `📤 *From:* ${senderName}\n` +
+            `📥 *To:* ${targetName}\n\n` +
             (itemId ? `🎁 *Offering:* ${getItem(itemId).name} (x${qty})\n` : '') +
             (coins > 0 ? `💰 *Offering:* ${coins.toLocaleString()} coins\n` : '') +
-            `\n*Reply:*\n\`${prefix}trade accept\` — Accept\n\`${prefix}trade reject\` — Decline\n\n_Offer expires in 60 seconds._`,
-            { mentions: [senderJid, targetMentionJid] }
+            `\n*Reply:*\n\`${prefix}trade accept\` — Accept\n\`${prefix}trade reject\` — Decline\n\n_Expires in 60 seconds._`
         );
     }
 };
