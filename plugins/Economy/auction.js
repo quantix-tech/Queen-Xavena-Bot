@@ -1,9 +1,29 @@
 import { getPrefix } from '../../lib/config.js';
 import { getUser, addCoins, removeCoins, addItem, removeItem } from '../../lib/economy.js';
-import { getItem } from '../../lib/shopItems.js';
+import { getItem, SHOP_ITEMS } from '../../lib/shopItems.js';
 import { extractRawId, getRealJid, getGroupMetadata } from '../../lib/utils.js';
 
 const activeAuctions = new Map();
+
+// Helper: resolve any input (ID, name, or partial) to a shop ID
+function resolveItemId(input) {
+    if (!input) return null;
+    const lower = input.toLowerCase().trim();
+    
+    // 1. Direct ID match (e.g., "lambo")
+    if (SHOP_ITEMS[lower]) return lower;
+    
+    // 2. Match by display name (e.g., "Lamborghini")
+    for (const [id, item] of Object.entries(SHOP_ITEMS)) {
+        const nameClean = item.name.toLowerCase().replace(/[^\w]/g, '');
+        const inputClean = lower.replace(/[^\w]/g, '');
+        if (nameClean.includes(inputClean) || inputClean.includes(nameClean)) {
+            return id;
+        }
+    }
+    
+    return null;
+}
 
 export default {
     command: 'auction',
@@ -50,10 +70,20 @@ export default {
         }
 
         // ─── CREATE AUCTION ───
-        const itemId = args[0]?.toLowerCase();
-        const startPrice = parseInt(args[1]);
+        // Find the item and the starting price (could be in args[0] or args[1])
+        let itemInput = null;
+        let startPrice = null;
+        
+        for (const arg of args) {
+            const num = parseInt(arg);
+            if (!isNaN(num) && num > 0) {
+                startPrice = num;
+            } else if (!itemInput) {
+                itemInput = arg;
+            }
+        }
 
-        if (!itemId || isNaN(startPrice) || startPrice <= 0) {
+        if (!itemInput || !startPrice) {
             return ctx.reply(`🔨 *Auction*\n\nUsage:\n\`${prefix}auction <item> <startPrice>\` — Start an auction\n\`${prefix}auction bid <amount>\` — Bid\n\n_Example:_ \`${prefix}auction lambo 100000\``);
         }
 
@@ -61,12 +91,17 @@ export default {
             return ctx.reply('❌ An auction is already running in this group.');
         }
 
+        // 👇 Use the resolver to find the item ID
+        const itemId = resolveItemId(itemInput);
+        if (!itemId) {
+            return ctx.reply(`❌ Unknown item *${itemInput}*. Check \`${prefix}shop\` for available items.`);
+        }
+        
         const item = getItem(itemId);
-        if (!item) return ctx.reply(`❌ Unknown item *${itemId}*.`);
-
         const senderUser = getUser(senderId);
+
         if (!senderUser.inventory[itemId] || senderUser.inventory[itemId] < 1) {
-            return ctx.reply(`❌ You don't have *${item.name}* to auction.`);
+            return ctx.reply(`❌ You don't have *${item.name}* to auction.\n\n_Your inventory: ${Object.keys(senderUser.inventory || {}).map(k => getItem(k)?.name || k).join(', ') || 'empty'}_`);
         }
 
         // Get sender name for display
@@ -80,14 +115,14 @@ export default {
         const auction = {
             itemId,
             startPrice,
-            currentBid: startPrice - 1, // First bid must be >= startPrice
+            currentBid: startPrice - 1,
             currentWinner: null,
             winnerJid: null,
             seller: senderId,
             sellerJid: senderJid,
             timeout: setTimeout(async () => {
                 await resolveAuction(sock, jid);
-            }, 90000) // 90 seconds
+            }, 90000)
         };
         activeAuctions.set(jid, auction);
 
@@ -114,7 +149,6 @@ async function resolveAuction(sock, jid) {
         return;
     }
 
-    // Execute trade
     removeItem(auction.seller, auction.itemId);
     addItem(auction.currentWinner, auction.itemId);
     removeCoins(auction.currentWinner, auction.currentBid);
