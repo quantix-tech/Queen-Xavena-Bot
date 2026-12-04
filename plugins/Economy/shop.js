@@ -15,10 +15,11 @@ export default {
         let text = `🛒 *QUEEN XAVENA SHOP*\n\n`;
         text += `_Use \`${prefix}buy <item>\` to purchase._\n\n`;
 
-        // Group items by type
         const groups = {
+            weapon: '⚔️ WEAPONS (FOR HUNTING)',
             passive: '⚡ PASSIVE UTILITIES',
             consumable: '🧪 CONSUMABLES',
+            furniture: '🛋️ FURNITURE',
             cosmetic: '✨ COSMETICS',
             asset: '🚗 VEHICLES & PROPERTIES'
         };
