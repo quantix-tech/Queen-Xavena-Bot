@@ -16,7 +16,7 @@ export default {
     async execute(sock, m, args, ctx) {
         const prefix = getPrefix();
         const jid = m.key.remoteJid;
-        
+
         let targetJid = m.key.participant || m.key.remoteJid;
         let isSelf = true;
 
@@ -35,13 +35,13 @@ export default {
         const sorted = Object.entries(allUsers)
             .map(([id, data]) => ({ id, net: (data.wallet || 0) + (data.bank || 0) }))
             .sort((a, b) => b.net - a.net);
-        
+
         const rank = sorted.findIndex(u => u.id === rawId) + 1;
         const isSupreme = await isSupremeOwner(m, sock) && isSelf;
 
         // ─── FETCH NAME & AVATAR ───
         let ppBuffer = null;
-        let displayName = rawId; // Fallback to number
+        let displayName = rawId;
 
         try {
             const ppUrl = await sock.profilePictureUrl(targetJid, 'image');
@@ -54,32 +54,24 @@ export default {
             });
         }
 
-        // 1. If it's yourself, use pushName
         if (isSelf && m.pushName) {
             displayName = m.pushName;
-        } 
-        // 2. If in a group, find them in metadata
-        else if (jid.endsWith('@g.us')) {
+        } else if (jid.endsWith('@g.us')) {
             try {
                 const metadata = await sock.groupMetadata(jid);
-                const participant = metadata.participants.find(p => 
-                    p.id === targetJid || 
-                    p.phoneNumber === targetJid || 
+                const participant = metadata.participants.find(p =>
+                    p.id === targetJid ||
+                    p.phoneNumber === targetJid ||
                     extractRawId(p.id) === rawId
                 );
                 if (participant) {
                     displayName = participant.notify || participant.name || rawId;
                 }
             } catch (err) {}
-        } 
-        // 3. If not in a group, try Baileys fetchStatus
-        else {
+        } else {
             try {
                 const status = await sock.fetchStatus(targetJid);
-                if (status && status.setAt) {
-                    // If they have a status, use the name from it if available
-                    // (Baileys doesn't always return the name, but we try)
-                }
+                if (status && status.setAt) {}
             } catch (err) {}
         }
 
@@ -90,28 +82,34 @@ export default {
         const bankDisplay = isSupreme ? '∞' : user.bank.toLocaleString();
         const netWorth = isSupreme ? '∞' : (user.wallet + user.bank).toLocaleString();
 
-        // Stamina and entertainment bar
-        const staminaWidth = Math.floor((user.stamina / 100) * 180);
-        const entWidth = Math.floor((user.entertainment / 100) * 180);
+        // ─── FIXED: Stamina and entertainment bar - clamped + safe fallback ───
+        const staminaVal = user.stamina ?? 100;
+        const entVal = user.entertainment ?? 100;
+        const staminaWidth = Math.max(0, Math.min(180, Math.floor((staminaVal / 100) * 180)));
+        const entWidth = Math.max(0, Math.min(180, Math.floor((entVal / 100) * 180)));
 
-        // Inventory Row
+        // ─── FIXED: Inventory Row ───
         const invKeys = Object.keys(user.inventory || {});
         let inventoryMarkup = '';
         let invText = '_Empty_';
-        
+
         if (invKeys.length > 0) {
             invText = invKeys.map(k => {
                 const item = getItem(k);
                 const count = user.inventory[k];
                 return `${item ? item.name : k} (x${count})`;
             }).join(', ');
-            
+
             const wrapInv = invText.length > 55 ? invText.substring(0, 55) + '...' : invText;
-            inventoryMarkup = `<text x="280" y="410" font-family="Arial, sans-serif" font-size="14" fill="#e3dfbb">${escapeSvg(wrapInv)}</text>`;
+            // FIXED: Inventory text now for y=466, inside its own box, no overlap
+            inventoryMarkup = `<text x="400" y="466" font-family="Arial, sans-serif" font-size="14" fill="#e3dfbb">${escapeSvg(wrapInv)}</text>`;
+        } else {
+            inventoryMarkup = `<text x="400" y="466" font-family="Arial, sans-serif" font-size="14" fill="#888">_Empty_</text>`;
         }
 
+        // ─── FIXED: Height increased to 520 so nothing overlaps ───
         const svg = `
-        <svg width="800" height="480" xmlns="http://www.w3.org/2000/svg">
+        <svg width="800" height="520" xmlns="http://www.w3.org/2000/svg">
             <defs>
                 <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
                     <stop offset="0%" stop-color="#0a0a0a"/>
@@ -122,8 +120,8 @@ export default {
                     <stop offset="100%" stop-color="#9c27b0"/>
                 </linearGradient>
             </defs>
-            <rect width="800" height="480" rx="30" fill="url(#bg)"/>
-            <rect x="5" y="5" width="790" height="470" rx="25" fill="none" stroke="url(#accent)" stroke-width="2"/>
+            <rect width="800" height="520" rx="30" fill="url(#bg)"/>
+            <rect x="5" y="5" width="790" height="510" rx="25" fill="none" stroke="url(#accent)" stroke-width="2"/>
             <circle cx="150" cy="225" r="95" fill="none" stroke="url(#accent)" stroke-width="5"/>
         </svg>
         `;
@@ -137,9 +135,9 @@ export default {
                 .toBuffer();
 
             const baseImage = sharp(Buffer.from(svg));
-            
+
             const overlaySvg = `
-            <svg width="800" height="480" xmlns="http://www.w3.org/2000/svg">
+            <svg width="800" height="520" xmlns="http://www.w3.org/2000/svg">
                 <text x="280" y="100" font-family="Arial, sans-serif" font-size="36" font-weight="bold" fill="#ffffff">${escapeSvg(displayName)}</text>
                 <text x="280" y="140" font-family="Arial, sans-serif" font-size="20" fill="#00e5ff">@${rawId}</text>
                 
@@ -159,21 +157,23 @@ export default {
                 <text x="280" y="316" font-family="Arial, sans-serif" font-size="16" fill="#888">Status</text>
                 <text x="740" y="316" font-family="Arial, sans-serif" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="end">${afkStatus}</text>
 
-<rect x="260" y="340" width="500" height="40" rx="10" fill="#111" stroke="#333" stroke-width="1"/>
-    <text x="280" y="366" font-family="Arial, sans-serif" font-size="16" fill="#888">⚡ Stamina</text>
-    <rect x="420" y="355" width="180" height="10" rx="5" fill="#333"/>
-    <rect x="420" y="355" width="${staminaWidth}" height="10" rx="5" fill="#ff6b6b"/>
-    
-    <rect x="260" y="390" width="500" height="40" rx="10" fill="#111" stroke="#333" stroke-width="1"/>
-    <text x="280" y="416" font-family="Arial, sans-serif" font-size="16" fill="#888">🎮 Entertainment</text>
-    <rect x="420" y="405" width="180" height="10" rx="5" fill="#333"/>
-    <rect x="420" y="405" width="${entWidth}" height="10" rx="5" fill="#4ecdc4"/>
+                <rect x="260" y="340" width="500" height="40" rx="10" fill="#111" stroke="#333" stroke-width="1"/>
+                <text x="280" y="366" font-family="Arial, sans-serif" font-size="16" fill="#888">⚡ Stamina</text>
+                <rect x="420" y="355" width="180" height="10" rx="5" fill="#333"/>
+                <rect x="420" y="355" width="${staminaWidth}" height="10" rx="5" fill="#ff6b6b"/>
+                <text x="620" y="366" font-family="Arial, sans-serif" font-size="14" fill="#ffffff">${staminaVal}%</text>
 
-                <rect x="260" y="350" width="500" height="70" rx="10" fill="#111" stroke="#333" stroke-width="1"/>
-                <text x="280" y="380" font-family="Arial, sans-serif" font-size="16" fill="#888">🎒 Inventory</text>
+                <rect x="260" y="390" width="500" height="40" rx="10" fill="#111" stroke="#333" stroke-width="1"/>
+                <text x="280" y="416" font-family="Arial, sans-serif" font-size="16" fill="#888">🎮 Entertainment</text>
+                <rect x="420" y="405" width="180" height="10" rx="5" fill="#333"/>
+                <rect x="420" y="405" width="${entWidth}" height="10" rx="5" fill="#4ecdc4"/>
+                <text x="620" y="416" font-family="Arial, sans-serif" font-size="14" fill="#ffffff">${entVal}%</text>
+
+                <rect x="260" y="440" width="500" height="40" rx="10" fill="#111" stroke="#333" stroke-width="1"/>
+                <text x="280" y="466" font-family="Arial, sans-serif" font-size="16" fill="#888">🎒 Inventory</text>
                 ${inventoryMarkup}
 
-                <text x="400" y="450" font-family="Arial, sans-serif" font-size="14" fill="#555" text-anchor="middle">QUEEN XAVENA · ECONOMY SYSTEM</text>
+                <text x="400" y="505" font-family="Arial, sans-serif" font-size="14" fill="#555" text-anchor="middle">QUEEN XAVENA · ECONOMY SYSTEM</text>
             </svg>
             `;
 
