@@ -1,19 +1,17 @@
 import { getPrefix } from '../../lib/config.js';
 import { getUser, addCoins, removeCoins, addItem, removeItem } from '../../lib/economy.js';
 import { getItem, SHOP_ITEMS } from '../../lib/shopItems.js';
-import { extractRawId, getRealJid, getGroupMetadata } from '../../lib/utils.js';
+import { extractRawId, getGroupMetadata } from '../../lib/utils.js';
 
 const activeAuctions = new Map();
 
-// Helper: resolve any input (ID, name, or partial) to a shop ID
+// Helper: resolve any input to a shop ID
 function resolveItemId(input) {
     if (!input) return null;
     const lower = input.toLowerCase().trim();
     
-    // 1. Direct ID match (e.g., "lambo")
     if (SHOP_ITEMS[lower]) return lower;
     
-    // 2. Match by display name (e.g., "Lamborghini")
     for (const [id, item] of Object.entries(SHOP_ITEMS)) {
         const nameClean = item.name.toLowerCase().replace(/[^\w]/g, '');
         const inputClean = lower.replace(/[^\w]/g, '');
@@ -37,7 +35,7 @@ export default {
         const prefix = getPrefix();
         const jid = m.key.remoteJid;
         const senderJid = m.key.participant || m.key.remoteJid;
-        const senderId = await getRealJid(senderJid, sock);
+        const senderId = extractRawId(senderJid); // 👈 Use extractRawId to match other commands
 
         if (!jid.endsWith('@g.us')) return ctx.reply('❌ Auctions only work in groups.');
 
@@ -70,7 +68,6 @@ export default {
         }
 
         // ─── CREATE AUCTION ───
-        // Find the item and the starting price (could be in args[0] or args[1])
         let itemInput = null;
         let startPrice = null;
         
@@ -84,27 +81,25 @@ export default {
         }
 
         if (!itemInput || !startPrice) {
-            return ctx.reply(`🔨 *Auction*\n\nUsage:\n\`${prefix}auction <item> <startPrice>\` — Start an auction\n\`${prefix}auction bid <amount>\` — Bid\n\n_Example:_ \`${prefix}auction lambo 100000\``);
+            return ctx.reply(`🔨 *Auction*\n\nUsage:\n\`${prefix}auction <item> <startPrice>\`\n\`${prefix}auction bid <amount>\`\n\n_Example:_ \`${prefix}auction lambo 100000\``);
         }
 
         if (activeAuctions.has(jid)) {
             return ctx.reply('❌ An auction is already running in this group.');
         }
 
-        // 👇 Use the resolver to find the item ID
         const itemId = resolveItemId(itemInput);
         if (!itemId) {
-            return ctx.reply(`❌ Unknown item *${itemInput}*. Check \`${prefix}shop\` for available items.`);
+            return ctx.reply(`❌ Unknown item *${itemInput}*. Check \`${prefix}shop\`.`);
         }
         
         const item = getItem(itemId);
-        const senderUser = getUser(senderId);
+        const senderUser = getUser(senderId); // 👈 Uses extractRawId ID
 
         if (!senderUser.inventory[itemId] || senderUser.inventory[itemId] < 1) {
-            return ctx.reply(`❌ You don't have *${item.name}* to auction.\n\n_Your inventory: ${Object.keys(senderUser.inventory || {}).map(k => getItem(k)?.name || k).join(', ') || 'empty'}_`);
+            return ctx.reply(`❌ You don't have *${item.name}* to auction.`);
         }
 
-        // Get sender name for display
         let senderName = senderId;
         try {
             const metadata = await getGroupMetadata(sock, jid);
