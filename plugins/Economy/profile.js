@@ -90,6 +90,10 @@ export default {
         const bankDisplay = isSupreme ? '∞' : user.bank.toLocaleString();
         const netWorth = isSupreme ? '∞' : (user.wallet + user.bank).toLocaleString();
 
+        // Stamina and entertainment bar
+        const staminaWidth = Math.floor((user.stamina / 100) * 180);
+        const entWidth = Math.floor((user.entertainment / 100) * 180);
+
         // Inventory Row
         const invKeys = Object.keys(user.inventory || {});
         let inventoryMarkup = '';
@@ -154,6 +158,16 @@ export default {
                 <rect x="260" y="290" width="500" height="40" rx="10" fill="#111" stroke="#333" stroke-width="1"/>
                 <text x="280" y="316" font-family="Arial, sans-serif" font-size="16" fill="#888">Status</text>
                 <text x="740" y="316" font-family="Arial, sans-serif" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="end">${afkStatus}</text>
+
+<rect x="260" y="340" width="500" height="40" rx="10" fill="#111" stroke="#333" stroke-width="1"/>
+    <text x="280" y="366" font-family="Arial, sans-serif" font-size="16" fill="#888">⚡ Stamina</text>
+    <rect x="420" y="355" width="180" height="10" rx="5" fill="#333"/>
+    <rect x="420" y="355" width="${staminaWidth}" height="10" rx="5" fill="#ff6b6b"/>
+    
+    <rect x="260" y="390" width="500" height="40" rx="10" fill="#111" stroke="#333" stroke-width="1"/>
+    <text x="280" y="416" font-family="Arial, sans-serif" font-size="16" fill="#888">🎮 Entertainment</text>
+    <rect x="420" y="405" width="180" height="10" rx="5" fill="#333"/>
+    <rect x="420" y="405" width="${entWidth}" height="10" rx="5" fill="#4ecdc4"/>
 
                 <rect x="260" y="350" width="500" height="70" rx="10" fill="#111" stroke="#333" stroke-width="1"/>
                 <text x="280" y="380" font-family="Arial, sans-serif" font-size="16" fill="#888">🎒 Inventory</text>
