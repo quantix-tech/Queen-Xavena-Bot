@@ -25,12 +25,13 @@ export default {
     usage: 'travel',
 
     async execute(sock, m, args, ctx) {
+        const jid = m.key.remoteJid;
         const senderId = extractRawId(m.key.participant || m.key.remoteJid);
-        const user = getUser(senderId);
+        let user = getUser(senderId);
         const isSupreme = await isSupremeOwner(m, sock);
 
+        // 1. Find best car
         const cars = getUserAssets(user.inventory, 'asset').filter(id => VEHICLE_BONUS[id]);
-        
         let bestBonus = 0;
         let bestCarName = null;
         for (const car of cars) {
@@ -40,48 +41,78 @@ export default {
             }
         }
 
+        // 2. Pick destination
         const destination = TRAVEL_DESTINATIONS[Math.floor(Math.random() * TRAVEL_DESTINATIONS.length)];
-        
-        if (user.stamina < destination.staminaCost) {
+
+        // 3. Stamina check
+        if (user.stamina < destination.staminaCost && !isSupreme) {
             return ctx.reply(`⚡ *Too tired!*\n\nYou need ${destination.staminaCost} stamina for this trip, you have ${user.stamina}.\n\n_Use \`${getPrefix()}rest\` to recover._`);
         }
 
+        // 4. Cost calculation
         let cost = destination.baseCost;
         let bonusText = '';
-        
         if (bestCarName) {
             const discount = Math.floor(cost * bestBonus);
             cost -= discount;
-            bonusText = `\n🚗 *Comfort (${bestCarName}):* -${discount.toLocaleString()} coins`;
+            bonusText = `🚗 *Comfort (${bestCarName}):* -${discount.toLocaleString()} coins`;
         } else {
             const transport = Math.floor(cost * 0.20);
             cost += transport;
-            bonusText = `\n🚌 *No car, paid transport:* +${transport.toLocaleString()} coins`;
+            bonusText = `🚌 *No car, paid transport:* +${transport.toLocaleString()} coins`;
         }
 
-        if (user.wallet < cost) {
+        if (user.wallet < cost && !isSupreme) {
             return ctx.reply(`❌ *You can't afford this trip.*\n\n📍 *Destination:* ${destination.name} ${destination.emoji}\n💰 *Cost:* ${cost.toLocaleString()} coins${bonusText}\n👛 *Wallet:* ${user.wallet.toLocaleString()}`);
         }
 
+        // 5. Start the animated message
+        const travelMsg = await sock.sendMessage(jid, {
+            text: `✈️ *TRAVEL...*\n\n🎫 Booking ticket...\n📍 Destination: _???_`
+        }, { quoted: m });
+
+        await ctx.react('✈️');
+
+        const stages = [
+            `🎫 Booking ticket...`,
+            `🛫 Boarding flight...`,
+            `🌍 Flying over the clouds...`,
+            `📍 Arriving at ${destination.name} ${destination.emoji}...`
+        ];
+
+        for (let i = 0; i < stages.length; i++) {
+            await new Promise(r => setTimeout(r, 800));
+            try {
+                await sock.sendMessage(jid, {
+                    text: `✈️ *TRAVEL...*\n\n${stages[i]}\n📍 Destination: ${i === stages.length - 1 ? `${destination.name} ${destination.emoji}` : '_???'}`,
+                    edit: travelMsg.key
+                });
+            } catch (e) {}
+        }
+
+        // 6. Complete transaction
         if (!isSupreme) removeCoins(senderId, cost);
-        
-        // Entertainment bonus (up to +20%)
+
         let earnings = destination.reward + Math.floor(Math.random() * 200);
         if (user.entertainment > 50) earnings = Math.floor(earnings * 1.2);
 
         if (!isSupreme) addCoins(senderId, earnings);
-        
-        // Deduct stamina
+
+        user = getUser(senderId);
         user.stamina = Math.max(0, user.stamina - destination.staminaCost);
         saveUser(senderId, user);
 
-        return ctx.reply(
-            `✈️ *Travel Complete!*\n\n` +
-            `📍 *Destination:* ${destination.name} ${destination.emoji}\n` +
-            `💸 *Travel Cost:* ${cost.toLocaleString()} coins${bonusText}\n` +
-            `💵 *Earnings:* +${earnings.toLocaleString()} coins\n` +
-            `⚡ *Stamina Used:* ${destination.staminaCost}\n\n` +
-            `📈 *Profit:* ${(earnings - cost).toLocaleString()} coins`
-        );
+        await sock.sendMessage(jid, {
+            text:
+                `✈️ *TRAVEL COMPLETE!*\n\n` +
+                `📍 *Destination:* ${destination.name} ${destination.emoji}\n` +
+                `💸 *Cost:* ${cost.toLocaleString()} coins\n${bonusText}\n` +
+                `💵 *Earnings:* +${earnings.toLocaleString()} coins\n` +
+                `⚡ *Stamina Used:* ${destination.staminaCost}\n\n` +
+                `📈 *Profit:* ${(earnings - cost).toLocaleString()} coins`,
+            edit: travelMsg.key
+        });
+
+        await ctx.react('✅');
     }
 };
