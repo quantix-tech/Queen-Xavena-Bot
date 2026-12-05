@@ -1,6 +1,6 @@
 import { getPrefix } from '../../lib/config.js';
 import { getUser, removeCoins, addCoins, isSupremeId } from '../../lib/economy.js';
-import { extractRawId, getGroupMetadata } from '../../lib/utils.js';
+import { extractRawId, getGroupMetadata, getRealJid } from '../../lib/utils.js';
 
 export default {
     command: 'give',
@@ -49,39 +49,43 @@ export default {
         // ─── Get push names (WhatsApp display names) ───
         let senderName = m.pushName || senderId;
         let targetName = targetId;
-        let targetParticipant = null;
 
         if (jid.endsWith('@g.us')) {
             try {
                 const metadata = await getGroupMetadata(sock, jid);
-                
-                // Sender's name from group metadata
-                const senderP = metadata.participants.find(p => 
-                    extractRawId(p.id) === senderId || 
-                    (p.phoneNumber && extractRawId(p.phoneNumber) === senderId)
+
+                // 👇 Resolve LID → phone number for matching
+                const targetRealId = await getRealJid(targetJid, sock);
+
+                // Sender's name
+                const senderP = metadata.participants.find(p =>
+                    extractRawId(p.id) === senderId ||
+                    (p.phoneNumber && extractRawId(p.phoneNumber) === senderId) ||
+                    (p.lid && extractRawId(p.lid) === senderId)
                 );
                 if (senderP?.notify || senderP?.name) {
                     senderName = senderP.notify || senderP.name;
                 }
 
-                // Target's name from group metadata
-                targetParticipant = metadata.participants.find(p => 
-                    extractRawId(p.id) === targetId || 
-                    (p.phoneNumber && extractRawId(p.phoneNumber) === targetId)
-                );
-                if (targetParticipant?.notify || targetParticipant?.name) {
-                    targetName = targetParticipant.notify || targetParticipant.name;
+                // Target's name — match by id, phoneNumber, lid, OR resolved real ID
+                const targetP = metadata.participants.find(p => {
+                    const pId = extractRawId(p.id);
+                    const pPhone = p.phoneNumber ? extractRawId(p.phoneNumber) : null;
+                    const pLid = p.lid ? extractRawId(p.lid) : null;
+
+                    return pId === targetId || pId === targetRealId ||
+                           pPhone === targetId || pPhone === targetRealId ||
+                           pLid === targetId || pLid === targetRealId;
+                });
+
+                if (targetP?.notify || targetP?.name) {
+                    targetName = targetP.notify || targetP.name;
+                } else if (targetRealId !== targetId) {
+                    // If no participant found but we resolved a phone number, show the number instead of LID
+                    targetName = targetRealId;
                 }
-            } catch (e) {}
-        } else {
-            // In DM: sender is self, target is the chat partner
-            senderName = m.pushName || senderId;
-            targetName = targetId;
-            // Try quoted message's pushName
-            if (ctx.quoted && m.message?.extendedTextMessage?.contextInfo?.quotedMessage) {
-                // WhatsApp doesn't give pushName for quoted messages directly
-                // Fall back to number display
-                targetName = targetId;
+            } catch (e) {
+                console.error('[give] metadata lookup failed:', e.message);
             }
         }
 
