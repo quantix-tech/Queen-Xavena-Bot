@@ -13,7 +13,6 @@ export default {
 
     async execute(sock, m, args, ctx) {
         const jid = m.key.remoteJid;
-        const senderId = extractRawId(m.key.participant || m.key.remoteJid);
         const users = getAllUsers();
 
         const sorted = Object.entries(users)
@@ -31,26 +30,60 @@ export default {
 
         if (sorted.length === 0) return ctx.reply('📊 No economy data yet.');
 
-        // Build name map from group metadata
+        // ─── BUILD NAME MAP (handles LID + phone) ───
+        // For each economy user ID (which may be a LID), find their push name
+        // by matching against every field WhatsApp provides in the group metadata.
         let nameMap = {};
+
         if (jid.endsWith('@g.us')) {
             try {
                 const metadata = await getGroupMetadata(sock, jid);
-                metadata.participants.forEach(p => {
-                    const pRawId = extractRawId(p.id);
-                    if (p.notify || p.name) nameMap[pRawId] = p.notify || p.name;
-                    if (p.phoneNumber) {
-                        const pnRaw = extractRawId(p.phoneNumber);
-                        if (p.notify || p.name) nameMap[pnRaw] = p.notify || p.name;
+
+                // Build a flat map of every possible ID form → push name
+                for (const p of metadata.participants) {
+                    const name = p.notify || p.name;
+                    if (!name) continue;
+
+                    const forms = new Set();
+                    if (p.id) forms.add(extractRawId(p.id));
+                    if (p.phoneNumber) forms.add(extractRawId(p.phoneNumber));
+                    if (p.lid) forms.add(extractRawId(p.lid));
+
+                    for (const form of forms) {
+                        if (form && form.length >= 5) nameMap[form] = name;
                     }
-                });
-            } catch (e) {}
+                }
+            } catch (e) {
+                console.error('[leaderboard] metadata fetch failed:', e.message);
+            }
         }
 
+        // If we couldn't get any names (DM chat), try to resolve via fetchStatus
+        if (Object.keys(nameMap).length === 0) {
+            for (const u of sorted) {
+                if (u.isSupreme) continue;
+                try {
+                    const status = await sock.fetchStatus(`${u.id}@s.whatsapp.net`);
+                    if (status?.setAt) {
+                        // fetchStatus doesn't return a name reliably, but we tried
+                    }
+                } catch (e) {}
+            }
+        }
+
+        // ─── RENDER SVG ───
         const rows = sorted.map((u, i) => {
             const rankEmoji = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
-            let displayName = u.isSupreme ? '👑 SUPREME OWNER' : (nameMap[u.id] || `+${u.id}`);
-            if (displayName.length > 20) displayName = displayName.substring(0, 18) + '...';
+            
+            // Resolve name: pushname from group map, else fallback to number
+            let displayName;
+            if (u.isSupreme) {
+                displayName = '👑 SUPREME OWNER';
+            } else {
+                displayName = nameMap[u.id] || `+${u.id}`;
+            }
+            if (displayName.length > 22) displayName = displayName.substring(0, 20) + '...';
+
             const netWorth = u.isSupreme ? '∞' : u.net.toLocaleString();
             const color = u.isSupreme ? '#ffd166' : (i === 0 ? '#00e5ff' : '#ffffff');
 
