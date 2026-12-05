@@ -66,18 +66,24 @@ async function start() {
     info('Loading configuration...');
     await sleep(300);
     loadConfig();
+
+    // ─── RESTART FLAG CHECK (fixed) ───
     const restartFlag = path.join(__dirname, 'restart.txt');
     if (fs.existsSync(restartFlag)) {
         try {
             const chatJid = fs.readFileSync(restartFlag, 'utf-8').trim();
             if (chatJid) {
-                setTimeout(async () => {
-                    try { await sock.sendMessage(chatJid, { text: '✅ *Update Successful!*' }); } catch (e) {}
-                }, 15000);
+                // Store the flag globally so handleConnectionUpdate can fire it
+                global.__pendingRestartNotification = chatJid;
+                console.log(`[update] Restart notification queued for ${chatJid}`);
             }
-            fs.unlinkSync(restartFlag); 
-        } catch (e) {}
+            // DON'T delete yet — only delete after the message is sent
+        } catch (e) {
+            console.error('[update] Failed to read restart.txt:', e.message);
+        }
     }
+    // ─────────────────────────────────────
+
     success('Configuration loaded.');
     await sleep(300);
     info('Installing plugins...');
@@ -179,6 +185,29 @@ async function handleConnectionUpdate(update) {
 ╰─ *Created by Lord Xaven* ─╯`;
             setTimeout(async () => { await sock.sendMessage(botJid, { text: deployMsg }); }, 3000);
         } catch (err) { console.error(chalk.red('[Deploy Message Error]:'), err.message); }
+
+        // ─── RESTART NOTIFICATION (fixed) ───
+        if (global.__pendingRestartNotification) {
+            const targetJid = global.__pendingRestartNotification;
+            delete global.__pendingRestartNotification;
+            
+            setTimeout(async () => {
+                try {
+                    await sock.sendMessage(targetJid, {
+                        text: '✅ *Update Successful!*\n\nThe bot has restarted with the latest code.\nAll systems are operational.'
+                    });
+                    console.log(`[update] Success message sent to ${targetJid}`);
+                    
+                    // Delete the restart flag only after success
+                    const restartFlag = path.join(__dirname, 'restart.txt');
+                    if (fs.existsSync(restartFlag)) fs.unlinkSync(restartFlag);
+                } catch (e) {
+                    console.error('[update] Failed to send success message:', e.message);
+                }
+            }, 5000);
+        }
+        // ────────────────────────────────
+
         return;
     }
     if (connection === 'close') {
@@ -355,15 +384,12 @@ async function handleMessage(m) {
 
     // ─── STEALTH MODE INTERCEPTOR ───
     if (getStealthMode()) {
-        // 1. Delete the user's command immediately
         try { await sock.sendMessage(jid, { delete: m.key }); } catch (e) {}
 
-        // 2. Intercept ctx.reply to capture the bot's outgoing message ID
         const originalReply = ctx.reply;
         ctx.reply = async (text) => {
             const res = await originalReply(text);
             if (res?.key?.id) {
-                // Schedule deletion of the bot's reply after 5 seconds
                 setTimeout(async () => {
                     try { await sock.sendMessage(jid, { delete: { remoteJid: jid, fromMe: true, id: res.key.id } }); } catch (e) {}
                 }, 5000);
