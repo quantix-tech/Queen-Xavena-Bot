@@ -11,37 +11,36 @@ export default {
     usage: 'work',
 
     async execute(sock, m, args, ctx) {
-        const rawId = extractRawId(m.key.participant || m.key.remoteJid);
-        const user = getUser(rawId);
+        const senderId = extractRawId(m.key.participant || m.key.remoteJid);
+        const user = getUser(senderId);
         const now = Date.now();
         
-        const COOLDOWN = 60 * 60 * 1000; // 1 hour in ms
+        const COOLDOWN = 60 * 60 * 1000;
         
-        // Check cooldown
         if (now - user.workLastUsed < COOLDOWN) {
             const timeLeft = COOLDOWN - (now - user.workLastUsed);
-            const mins = Math.floor(timeLeft / (1000 * 60));
-            const secs = Math.floor((timeLeft % (1000 * 60)) / 1000);
-            
+            const mins = Math.floor(timeLeft / 60000);
+            const secs = Math.floor((timeLeft % 60000) / 1000);
             return ctx.reply(`😮‍💨 *You're tired!*\n\nYou can work again in *${mins}m ${secs}s*.`);
         }
 
-        // Calculate base earnings
-        const baseEarn = Math.floor(Math.random() * (200 - 50 + 1)) + 50;
+        const baseEarn = Math.floor(Math.random() * 150) + 50;
         let totalEarn = baseEarn;
         let bonusText = '';
 
-        // Check for Laptop (Passive item: +30% work income)
         if (user.inventory['laptop'] && user.inventory['laptop'] > 0) {
             const bonus = Math.floor(baseEarn * 0.30);
             totalEarn += bonus;
             bonusText = `\n💻 *Laptop Bonus:* +${bonus} coins`;
         }
 
-        // Add coins and update time
-        addCoins(rawId, totalEarn);
-        user.workLastUsed = now;
-        saveUser(rawId, user);
+        // 1. Add coins
+        addCoins(senderId, totalEarn);
+        
+        // 2. Re-fetch to preserve wallet change
+        const updated = getUser(senderId);
+        updated.workLastUsed = now;
+        saveUser(senderId, updated);
 
         return ctx.reply(`💼 *Work Complete!*\n\n💰 *Base Pay:* ${baseEarn} coins${bonusText}\n\n*Total Earned:* *${totalEarn} coins*`);
     }
