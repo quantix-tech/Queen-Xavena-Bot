@@ -1,8 +1,7 @@
 import { getPrefix } from '../../lib/config.js';
 import { getUser, saveUser, addCoins } from '../../lib/economy.js';
-import { extractRawId, isSupremeOwner } from '../../lib/utils.js';
+import { extractRawId } from '../../lib/utils.js';
 
-// Temp memory for beg cooldowns
 const begCooldowns = new Map();
 
 export default {
@@ -14,18 +13,25 @@ export default {
 
     async execute(sock, m, args, ctx) {
         const senderId = extractRawId(m.key.participant || m.key.remoteJid);
-        const isSupreme = await isSupremeOwner(m, sock);
         const now = Date.now();
         
-        const COOLDOWN = 5 * 60 * 1000; // 5 minutes
+        const COOLDOWN = 5 * 60 * 1000;
         const lastBeg = begCooldowns.get(senderId) || 0;
 
         if (now - lastBeg < COOLDOWN) {
             const timeLeft = COOLDOWN - (now - lastBeg);
             const mins = Math.floor(timeLeft / 60000);
             const secs = Math.floor((timeLeft % 60000) / 1000);
-            return ctx.reply(`🙏 *Please wait...*\n\nPeople are tired of you. Try again in *${mins}m ${secs}s*.`);
+            return ctx.reply(`🙏 *Please wait...*\n\nTry again in *${mins}m ${secs}s*.`);
         }
+
+        const amount = Math.floor(Math.random() * 40) + 10;
+        
+        // 1. Add coins (saves DB)
+        addCoins(senderId, amount);
+        
+        // 2. Track cooldown in memory (no DB save needed)
+        begCooldowns.set(senderId, now);
 
         const responses = [
             "A kind stranger gave you some coins.",
@@ -33,12 +39,6 @@ export default {
             "Someone took pity on you.",
             "You begged at the market and got a few coins."
         ];
-        
-        const amount = Math.floor(Math.random() * (50 - 10 + 1)) + 10;
-        if (!isSupreme) addCoins(senderId, amount);
-        
-        begCooldowns.set(senderId, now);
-
         const msg = responses[Math.floor(Math.random() * responses.length)];
 
         return ctx.reply(`🙏 *Begging Result*\n\n${msg}\n\n💰 *Earned:* ${amount.toLocaleString()} coins`);
