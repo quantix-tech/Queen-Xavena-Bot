@@ -1,39 +1,43 @@
-import axios from 'axios';
+import { getPrefix } from '../../lib/config.js';
+import { getCouplePics } from '../../lib/pinterest.js';
 
 export default {
     command: 'couplepp',
-    aliases: ['couple'],
-    description: 'Get random matching couple profile pictures',
+    aliases: ['cpp', 'couplepic'],
+    description: 'Get a matching couple profile picture (Male & Female)',
     category: 'Tools',
     ownerOnly: false,
     usage: 'couplepp',
 
     async execute(sock, m, args, ctx) {
-        try {
-            const res = await axios.get('https://api-rebix.zone.id/api/couplepp', { timeout: 30000 });
-            const data = res.data;
+        const prefix = getPrefix();
+        await ctx.react('🔍');
 
-            if (!data.status || !data.data || !data.data.male || !data.data.female) {
-                return ctx.reply(`❌ *Error*\n\nCould not fetch couple profile pictures.\n_Try again later._`);
+        try {
+            const pics = await getCouplePics();
+            if (!pics) {
+                await ctx.react('❌');
+                return ctx.reply(`❌ Could not find couple pictures right now. The Pinterest API might be down.`);
             }
 
-            const { male, female } = data.data;
-
-            // Send male first
+            // Send Male Pic
             await sock.sendMessage(m.key.remoteJid, {
-                image: { url: male },
-                caption: `💙 *Male*\n_Queen Xavena_`
+                image: { url: pics.malePic },
+                caption: `👨 *Male Profile Picture*`
             }, { quoted: m });
 
-            // Then female
+            // Send Female Pic
             await sock.sendMessage(m.key.remoteJid, {
-                image: { url: female },
-                caption: `💗 *Female*\n_Queen Xavena_`
+                image: { url: pics.femalePic },
+                caption: `👩 *Female Profile Picture*`
             }, { quoted: m });
 
-        } catch (error) {
-            console.error('Couplepp error:', error.message);
-            await ctx.reply(`❌ *Error*\n\nFailed to fetch couple pictures.\n_Note:_ ${error.message}`);
+            await ctx.react('✅');
+
+        } catch (err) {
+            console.error('[couplepp]', err);
+            await ctx.react('❌');
+            await ctx.reply(`❌ Failed to fetch images: ${err.message}`);
         }
     }
 };
