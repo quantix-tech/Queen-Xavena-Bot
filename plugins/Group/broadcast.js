@@ -1,6 +1,6 @@
 import { getPrefix } from '../../lib/config.js';
 import { buildLinkPreview } from '../../lib/linkPreview.js';
-import { mergeStatusContextInfo, parseStatusColor, randomStatusColor } from '../../lib/status.js';
+import { mergeStatusContextInfo, parseStatusColor } from '../../lib/status.js';
 
 export default {
     command: 'broadcast',
@@ -44,14 +44,14 @@ export default {
                 return ctx.reply('❌ The bot is not in any groups.');
             }
 
-            // Build link preview once (saves API calls)
             let linkPreview = null;
             if (text) {
                 const urlRegex = /(https?:\/\/[^\s]+)/g;
                 const urls = text.match(urlRegex);
                 if (urls && urls.length > 0) {
                     console.log(`[broadcast] Link detected, building preview silently...`);
-                    linkPreview = await buildLinkPreview(urls[0]);
+                    // Pass sock so it can upload the thumbnail if possible
+                    linkPreview = await buildLinkPreview(urls[0], sock);
                 }
             }
 
@@ -64,47 +64,32 @@ export default {
                 try {
                     // Build fresh context per group to cycle emojis/colors naturally
                     const contextInfo = mergeStatusContextInfo(null, ringColorOverride);
-                    const randomColor = randomStatusColor(); // Returns ARGB integer
-
+                    
                     if (media && media.isImage) {
-                        await sock.sendMessage(groupId, { 
-                            image: media.buffer, 
-                            caption: text || '', 
-                            groupStatus: true, 
-                            contextInfo 
-                        });
+                        await sock.sendMessage(groupId, { image: media.buffer, caption: text || '', groupStatus: true, contextInfo });
                     } else if (media && media.isVideo) {
-                        await sock.sendMessage(groupId, { 
-                            video: media.buffer, 
-                            caption: text || '', 
-                            groupStatus: true, 
-                            contextInfo 
-                        });
+                        await sock.sendMessage(groupId, { video: media.buffer, caption: text || '', groupStatus: true, contextInfo });
                     } else if (media && media.isAudio) {
-                        await sock.sendMessage(groupId, { 
-                            audio: media.buffer, 
-                            mimetype: 'audio/mp4', 
-                            ptt: true, 
-                            groupStatus: true, 
-                            contextInfo 
-                        });
+                        await sock.sendMessage(groupId, { audio: media.buffer, mimetype: 'audio/mp4', ptt: true, groupStatus: true, contextInfo }, { backgroundColor: '#000000' });
                     } else {
+                        // 👇 THE FIX: backgroundColor goes in the OPTIONS object (3rd argument)
+                        const randomColor = getRandomStatusColor();
                         
+                        const options = {
+                            backgroundColor: randomColor
+                        };
+
                         const payload = { 
                             text: text, 
                             groupStatus: true, 
-                            contextInfo: {
-                                ...contextInfo,
-                                backgroundColor: randomColor
-                            },
-                            backgroundColor: randomColor 
+                            contextInfo 
                         };
                         
                         if (linkPreview) {
                             payload.linkPreview = linkPreview;
                         }
                         
-                        await sock.sendMessage(groupId, payload);
+                        await sock.sendMessage(groupId, payload, options);
                     }
                     success++;
                 } catch (err) {
@@ -124,3 +109,9 @@ export default {
         }
     }
 };
+
+// Simple helper to get a random hex color
+function getRandomStatusColor() {
+    const colors = ['#0A5C36', '#0B4D71', '#4A154B', '#8B1C1C', '#34495E', '#1E1E1E', '#E53935', '#E91E8C', '#2196F3', '#F4C20D', '#9C27B0'];
+    return colors[Math.floor(Math.random() * colors.length)];
+}
