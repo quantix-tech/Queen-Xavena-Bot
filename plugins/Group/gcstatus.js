@@ -1,6 +1,6 @@
 import { getPrefix } from '../../lib/config.js';
 import { buildLinkPreview } from '../../lib/linkPreview.js';
-import { mergeStatusContextInfo, parseStatusColor, randomStatusColor } from '../../lib/status.js';
+import { mergeStatusContextInfo, parseStatusColor } from '../../lib/status.js';
 
 export default {
     command: 'gcstatus',
@@ -80,33 +80,36 @@ export default {
 
             // ─── 5. SEND TO TARGET GROUP ───
             if (media) {
+                // Media (Image/Video/Audio) does NOT support background color
                 if (media.isImage) {
                     await sock.sendMessage(targetJid, { image: media.buffer, caption: text, groupStatus: true, contextInfo });
                 } else if (media.isVideo) {
                     await sock.sendMessage(targetJid, { video: media.buffer, caption: text, groupStatus: true, contextInfo });
                 } else if (media.isAudio) {
-                    await sock.sendMessage(targetJid, { audio: media.buffer, mimetype: 'audio/mp4', ptt: true, groupStatus: true, contextInfo });
+                    // Audio status requires ptt: true AND backgroundColor to render on mobile
+                    await sock.sendMessage(targetJid, { audio: media.buffer, mimetype: 'audio/mp4', ptt: true, groupStatus: true, contextInfo }, { backgroundColor: '#000000' });
                 } else {
                     return ctx.reply('❌ Unsupported media type.');
                 }
             } else {
-           
-                const randomColor = randomStatusColor();
+                // Text status: backgroundColor MUST be in the options object
+                const randomColor = getRandomStatusColor(); // Ensure this returns a hex string like '#0A5C36'
+                
+                const options = {
+                    backgroundColor: randomColor // 👈 THE FIX: Passed in options, not payload
+                };
+
                 const payload = { 
                     text: text, 
                     groupStatus: true, 
-                    contextInfo: {
-                        ...contextInfo,
-                        backgroundColor: randomColor
-                    },
-                    backgroundColor: randomColor 
+                    contextInfo 
                 };
-                
+
                 if (linkPreview) {
                     payload.linkPreview = linkPreview;
                 }
-                
-                await sock.sendMessage(targetJid, payload);
+
+                await sock.sendMessage(targetJid, payload, options);
             }
 
             await ctx.reply('✅ *Status uploaded successfully!*');
@@ -117,3 +120,9 @@ export default {
         }
     }
 };
+
+// Simple helper to get a random hex color
+function getRandomStatusColor() {
+    const colors = ['#0A5C36', '#0B4D71', '#4A154B', '#8B1C1C', '#34495E', '#1E1E1E', '#E53935', '#E91E8C', '#2196F3', '#F4C20D', '#9C27B0'];
+    return colors[Math.floor(Math.random() * colors.length)];
+}
