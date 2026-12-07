@@ -1,4 +1,5 @@
 import { getGroupMetadata, isSenderAdmin, isBotAdmin } from '../../lib/utils.js';
+import { getPrefix } from '../../lib/config.js';
 
 export default {
     command: 'acceptlimit',
@@ -8,15 +9,17 @@ export default {
     usage: 'acceptlimit <number>',
 
     async execute(sock, m, args, ctx) {
+        const prefix = getPrefix();
+
         if (!m.key.remoteJid.endsWith('@g.us')) return ctx.reply('❌ This command only works in groups.');
-        if (!args[0] || isNaN(args[0])) return ctx.reply('❌ *Accept Limit*\n\nUsage: `.acceptlimit <number>`');
+        if (!args[0] || isNaN(args[0])) return ctx.reply(`❌ *Accept Limit*\n\nUsage: \`${prefix}acceptlimit <number>\``);
 
         const limit = parseInt(args[0]);
         if (limit < 1) return ctx.reply('❌ Limit must be at least 1.');
 
         try {
             const metadata = await getGroupMetadata(sock, m.key.remoteJid);
-            
+
             const isSender = await isSenderAdmin(sock, m.key.remoteJid, m.key.participant, metadata);
             const isBot = await isBotAdmin(sock, m.key.remoteJid, metadata);
 
@@ -70,7 +73,7 @@ export default {
             msg += `*Remaining:* ${remaining}`;
 
             if (remaining > 0) {
-                msg += `\n\n_Tip: Use \`.acceptlimit ${remaining}\` to approve the rest._`;
+                msg += `\n\n_Tip: Use \`${prefix}acceptlimit ${remaining}\` to approve the rest._`;
             }
 
             await ctx.reply(msg);
