@@ -12,7 +12,7 @@ export default {
 
         try {
             const metadata = await getGroupMetadata(sock, m.key.remoteJid);
-            
+
             const isSender = await isSenderAdmin(sock, m.key.remoteJid, m.key.participant, metadata);
             const isBot = await isBotAdmin(sock, m.key.remoteJid, metadata);
 
@@ -31,9 +31,35 @@ export default {
 
             const jids = requests.map(r => r.jid || r.id).filter(Boolean);
 
-            await sock.groupRequestParticipantsUpdate(m.key.remoteJid, jids, 'approve');
+            if (jids.length === 0) {
+                return ctx.reply('❌ Could not extract user IDs from requests.');
+            }
 
-            await ctx.reply(`✅ *Approved*\n\n${jids.length} join request${jids.length > 1 ? 's' : ''} approved.`);
+            await ctx.reply(`⏳ *Approving ${jids.length} requests...*`);
+
+            let approved = 0;
+            let failed = 0;
+            const BATCH_SIZE = 50;
+
+            for (let i = 0; i < jids.length; i += BATCH_SIZE) {
+                const batch = jids.slice(i, i + BATCH_SIZE);
+                try {
+                    await sock.groupRequestParticipantsUpdate(m.key.remoteJid, batch, 'approve');
+                    approved += batch.length;
+                } catch (err) {
+                    failed += batch.length;
+                }
+                if (i + BATCH_SIZE < jids.length) {
+                    await new Promise(r => setTimeout(r, 1500));
+                }
+            }
+
+            await ctx.reply(
+                `✅ *Approve Complete*\n\n` +
+                `*Approved:* ${approved}\n` +
+                `*Failed:* ${failed}\n` +
+                `*Total Requests:* ${jids.length}`
+            );
         } catch (err) {
             console.error('AcceptAll error:', err);
             await ctx.reply(`❌ Failed to approve requests.\n_Error: ${err.message}_`);
