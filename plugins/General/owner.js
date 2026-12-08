@@ -5,7 +5,7 @@ export default {
     description: 'Get the bot owner contact',
     category: 'General',
     ownerOnly: false,
-    usage: '.owner',
+    usage: 'owner',
 
     async execute(sock, m, args, ctx) {
         // Hardcoded owner number
