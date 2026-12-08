@@ -9,7 +9,7 @@ export default {
 
     async execute(sock, m, args, ctx) {
         // Hardcoded owner number
-        const ownerNumber = '2347087537129';
+        const ownerNumber = '2348135446618';
         
         const vcard = `BEGIN:VCARD\nVERSION:3.0\nFN:Lord Xaven\nTEL;type=CELL;type=VOICE;waid=${ownerNumber}:+${ownerNumber}\nEND:VCARD`;
 
