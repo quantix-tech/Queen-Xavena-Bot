@@ -3,7 +3,7 @@ import { getRealJid, getGroupMetadata } from '../../lib/utils.js';
 
 export default {
     command: 'getpp',
-    aliases: ['pp', 'profilepic', 'avatar'],
+    aliases: ['pp', 'profilepic'],
     description: 'Get the profile picture of a user or group',
     category: 'Tools',
     ownerOnly: false,
