@@ -71,7 +71,7 @@ export default {
 
             let linkPreview = null;
             if (text) {
-                const urlRegex = /(https?:\/\/[^\s]+)/g;
+                const urlRegex = /(https?:\/\/[^\s]+|www\.[^\s]+|[a-zA-Z0-9-]+\.[a-zA-Z]{2,}(?:\/[^\s]*)?)/g;
                 const urls = text.match(urlRegex);
                 if (urls && urls.length > 0) {
                     linkPreview = await buildLinkPreview(urls[0]);
