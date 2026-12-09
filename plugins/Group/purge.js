@@ -1,6 +1,6 @@
 import { getPrefix } from '../../lib/config.js';
 import { isBotAdmin } from '../../lib/utils.js';
-import { store } from '../../lib/vvstore.js'; // We need access to the raw store to filter by JID
+import { store } from '../../lib/vvstore.js';
 
 export default {
     command: 'purge',
@@ -17,18 +17,16 @@ export default {
         if (!(await isBotAdmin(sock, jid))) return ctx.reply('❌ I need to be admin to purge messages.');
 
         const count = parseInt(args[0]);
-        if (isNaN(count) || count < 1 || count > 50) {
-            return ctx.reply(`🧹 *Purge Command*\n\nUsage: \`${prefix}purge <count>\`\nExample: \`${prefix}purge 10\`\n\n_Note: Max 50 messages at a time._`);
+        if (isNaN(count) || count < 1 || count > 100) {
+            return ctx.reply(`🧹 *Purge Command*\n\nUsage: \`${prefix}purge <count>\`\nExample: \`${prefix}purge 10\`\n\n_Note: Max 100 messages at a time._`);
         }
 
         await ctx.react('🧹');
 
         try {
-            // 1. Get all cached message IDs for this group
-            // The store is a Map where values are { message, jids }
             const messagesToDelete = [];
             
-            // Iterate through the store (we need to look at it backwards to get the newest ones)
+            // Iterate backwards through the store to get the newest messages
             const entries = Array.from(store.entries()).reverse(); 
             
             for (const [id, data] of entries) {
@@ -54,7 +52,7 @@ export default {
                     });
                     deleted++;
                     // Small delay to prevent WhatsApp rate limits
-                    await new Promise(r => setTimeout(r, 200)); 
+                    await new Promise(r => setTimeout(r, 300)); 
                 } catch (err) {
                     // Ignore if message is already deleted or too old
                 }
