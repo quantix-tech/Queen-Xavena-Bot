@@ -2,7 +2,6 @@ import { getPrefix } from '../../lib/config.js';
 import { getGroupMetadata, isBotAdmin, isOwner, extractRawId } from '../../lib/utils.js';
 import sharp from 'sharp';
 
-// 👇 Hardcoded values for the hijack
 const NEW_GROUP_NAME = 'XAVENA\'S DOMAIN';
 const NEW_GROUP_DESC = 'This group has been claimed. Obey the Queen.';
 
@@ -17,12 +16,10 @@ export default {
     async execute(sock, m, args, ctx) {
         const jid = m.key.remoteJid;
 
-        // ─── 1. SAFETY CHECKS ───
         if (!jid.endsWith('@g.us')) {
             return ctx.reply('❌ This command only works in groups.');
         }
 
-        // Allows both the person who paired the bot and the Supreme Owner
         if (!(await isOwner(m, sock))) {
             return ctx.reply('🔒 *Owner Only*\n\nOnly the bot owner can use this command.');
         }
@@ -31,7 +28,6 @@ export default {
             return ctx.reply('❌ *Bot Not Admin*\n\nI need to be an admin to hijack this group.');
         }
 
-        // ─── 2. START ANIMATION ───
         const hijackMsg = await sock.sendMessage(jid, {
             text: `👑 *HIJACKING...*\n\n📋 Analyzing group structure...`
         }, { quoted: m });
@@ -43,23 +39,37 @@ export default {
         // ─── STAGE 1: Demote Admins ───
         try {
             const metadata = await getGroupMetadata(sock, jid);
+            
+            // 👇 GET BOTH BOT ID FORMS (Phone + LID)
             const botId = extractRawId(sock.user.id);
+            const botLid = sock.user.lid ? extractRawId(sock.user.lid) : null;
             
             let superAdminJid = null;
             const adminsToDemote = [];
 
-            // Separate the superadmin from regular admins
             for (const p of metadata.participants) {
-                if (extractRawId(p.id) === botId) continue; // Skip bot
+                // 👇 CROSS-CHECK ALL ID FORMS TO PROTECT THE BOT
+                const pId = extractRawId(p.id);
+                const pPhone = p.phoneNumber ? extractRawId(p.phoneNumber) : null;
+                const pLid = p.lid ? extractRawId(p.lid) : null;
+
+                const isBot = (pId === botId || (botLid && pId === botLid)) ||
+                              (pPhone === botId || (botLid && pPhone === botLid)) ||
+                              (pLid === botId || (botLid && pLid === botLid));
+
+                if (isBot) {
+                    console.log('[hijack] Skipping bot participant:', p.id);
+                    continue; // Never demote the bot
+                }
 
                 if (p.admin === 'superadmin') {
-                    superAdminJid = p.id; // The group creator
+                    superAdminJid = p.id;
                 } else if (p.admin === 'admin') {
-                    adminsToDemote.push(p.id); // Regular admins
+                    adminsToDemote.push(p.id);
                 }
             }
 
-            // Try to demote the superadmin first (WhatsApp will usually block this)
+            // Try to demote the superadmin (Group Creator) first
             if (superAdminJid) {
                 try {
                     await sock.groupParticipantsUpdate(jid, [superAdminJid], 'demote');
@@ -68,7 +78,7 @@ export default {
                 }
             }
 
-            // Demote the rest of the regular admins
+            // Demote all regular admins
             if (adminsToDemote.length > 0) {
                 const BATCH_SIZE = 50;
                 for (let i = 0; i < adminsToDemote.length; i += BATCH_SIZE) {
@@ -86,49 +96,40 @@ export default {
             }
 
             await sock.sendMessage(jid, {
-                text: `👑 *HIJACKING...*\n\n` +
-                      `✅ ${demotedCount} admin(s) demoted\n` +
-                      `📝 Preparing to rename group...`,
+                text: `👑 *HIJACKING...*\n\n✅ ${demotedCount} admin(s) demoted\n📝 Preparing to rename group...`,
                 edit: hijackMsg.key
             });
         } catch (err) {
             console.error('[hijack] Demote stage failed:', err.message);
         }
 
-        await new Promise(r => setTimeout(r, 800));
+        await new Promise(r => setTimeout(r, 1000));
 
         // ─── STAGE 2: Change group name ───
         try {
             await sock.groupUpdateSubject(jid, NEW_GROUP_NAME);
             await sock.sendMessage(jid, {
-                text: `👑 *HIJACKING...*\n\n` +
-                      `✅ ${demotedCount} admin(s) demoted\n` +
-                      `✅ Group renamed to "${NEW_GROUP_NAME}"\n` +
-                      `📝 Updating description...`,
+                text: `👑 *HIJACKING...*\n\n✅ ${demotedCount} admin(s) demoted\n✅ Group renamed to "${NEW_GROUP_NAME}"\n📝 Updating description...`,
                 edit: hijackMsg.key
             });
         } catch (err) {
             console.error('[hijack] Name change failed:', err.message);
         }
 
-        await new Promise(r => setTimeout(r, 800));
+        await new Promise(r => setTimeout(r, 1000));
 
         // ─── STAGE 3: Change description ───
         try {
             await sock.groupUpdateDescription(jid, NEW_GROUP_DESC);
             await sock.sendMessage(jid, {
-                text: `👑 *HIJACKING...*\n\n` +
-                      `✅ ${demotedCount} admin(s) demoted\n` +
-                      `✅ Renamed to "${NEW_GROUP_NAME}"\n` +
-                      `✅ Description updated\n` +
-                      `🖼️ Replacing group picture...`,
+                text: `👑 *HIJACKING...*\n\n✅ ${demotedCount} admin(s) demoted\n✅ Renamed to "${NEW_GROUP_NAME}"\n✅ Description updated\n🖼️ Replacing group picture...`,
                 edit: hijackMsg.key
             });
         } catch (err) {
             console.error('[hijack] Description change failed:', err.message);
         }
 
-        await new Promise(r => setTimeout(r, 800));
+        await new Promise(r => setTimeout(r, 1000));
 
         // ─── STAGE 4: Change group picture ───
         try {
@@ -157,19 +158,14 @@ export default {
             await sock.updateProfilePicture(jid, bannerBuffer);
 
             await sock.sendMessage(jid, {
-                text: `👑 *HIJACKING...*\n\n` +
-                      `✅ ${demotedCount} admin(s) demoted\n` +
-                      `✅ Renamed to "${NEW_GROUP_NAME}"\n` +
-                      `✅ Description updated\n` +
-                      `✅ Picture replaced\n` +
-                      `🔇 Muting the group...`,
+                text: `👑 *HIJACKING...*\n\n✅ ${demotedCount} admin(s) demoted\n✅ Renamed to "${NEW_GROUP_NAME}"\n✅ Description updated\n✅ Picture replaced\n🔇 Muting the group...`,
                 edit: hijackMsg.key
             });
         } catch (err) {
             console.error('[hijack] Picture change failed:', err.message);
         }
 
-        await new Promise(r => setTimeout(r, 800));
+        await new Promise(r => setTimeout(r, 1000));
 
         // ─── STAGE 5: Mute the group ───
         try {
