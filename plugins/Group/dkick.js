@@ -4,10 +4,10 @@ import { getPrefix } from '../../lib/config.js';
 export default {
     command: 'dkick',
     aliases: ['kickdel', 'silentkick', 'vanish'],
-    description: 'Kicks a user and deletes the command message silently',
+    description: 'Deletes a user\'s message and kicks them from the group',
     category: 'Group',
     ownerOnly: false,
-    usage: 'dkick @user OR dkick (reply)',
+    usage: 'dkick (reply to target)',
 
     async execute(sock, m, args, ctx) {
         const jid = m.key.remoteJid;
@@ -18,47 +18,33 @@ export default {
             return ctx.reply('❌ This command only works in groups.');
         }
 
+        // 2. MUST be a reply
+        if (!ctx.quoted) {
+            return ctx.reply(`🥾 *Delete & Kick*\n\nYou must **reply** to the message of the user you want to delete and kick.\n\nUsage: Reply to their message with \`${prefix}dkick\``);
+        }
+
+        const targetJid = ctx.quoted.sender;
+        const targetId = extractRawId(targetJid);
+        
         const senderId = extractRawId(m.key.participant || m.key.remoteJid);
         const botId = extractRawId(sock.user.id);
 
-        // 2. Determine target
-        let targetJid = null;
-        if (m.message?.extendedTextMessage?.contextInfo?.mentionedJid?.length > 0) {
-            targetJid = m.message.extendedTextMessage.contextInfo.mentionedJid[0];
-        } else if (ctx.quoted) {
-            targetJid = ctx.quoted.sender;
-        }
-
-        if (!targetJid) {
-            return ctx.reply(`🥾 *Delete & Kick*\n\nUsage: \`${prefix}dkick @user\`\nOr reply to their message with \`${prefix}dkick\``);
-        }
-
-        const targetId = extractRawId(targetJid);
-
         // 3. Basic Safety Checks
-        if (targetId === senderId) {
-            return ctx.reply('❌ You cannot kick yourself.');
-        }
-        if (targetId === botId) {
-            return ctx.reply('❌ You cannot kick me.');
-        }
+        if (targetId === senderId) return ctx.reply('❌ You cannot kick yourself.');
+        if (targetId === botId) return ctx.reply('❌ You cannot kick me.');
 
         try {
             const metadata = await getGroupMetadata(sock, jid);
 
             // 4. Check Bot Permissions
             const isBot = await isBotAdmin(sock, jid, metadata);
-            if (!isBot) {
-                return ctx.reply('❌ I need to be an admin to kick users and delete messages.');
-            }
+            if (!isBot) return ctx.reply('❌ I need to be an admin to delete messages and kick users.');
 
             // 5. Check Sender Permissions
             const isSender = await isSenderAdmin(sock, jid, m.key.participant, metadata);
-            if (!isSender) {
-                return ctx.reply('❌ Only group admins can use this command.');
-            }
+            if (!isSender) return ctx.reply('❌ Only group admins can use this command.');
 
-            // 6. Check Target Permissions (Don't kick the group creator)
+            // 6. Find Target in Metadata to check if they are the group creator
             const targetParticipant = metadata.participants.find(p => 
                 extractRawId(p.id) === targetId || 
                 (p.phoneNumber && extractRawId(p.phoneNumber) === targetId)
@@ -70,11 +56,12 @@ export default {
 
             // ─── EXECUTION ───
             
-            // 7. Delete the command message first
+            // 7. Delete the quoted message
             try {
-                await sock.sendMessage(jid, { delete: m.key });
+                await sock.sendMessage(jid, { delete: ctx.quoted.key });
             } catch (delErr) {
-                console.error('[dkick] Failed to delete command message:', delErr.message);
+                console.error('[dkick] Failed to delete target message:', delErr.message);
+                // We continue to kick even if the message deletion fails
             }
 
             // 8. Kick the user
@@ -82,8 +69,7 @@ export default {
 
         } catch (err) {
             console.error('[dkick] Error:', err);
-            // Only reply with the error if we haven't deleted the command yet, or if it's a critical failure
-            try { await ctx.reply(`❌ Failed to kick user: ${err.message}`); } catch (e) {}
+            await ctx.reply(`❌ Failed to execute: ${err.message}`);
         }
     }
 };
