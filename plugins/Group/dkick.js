@@ -1,4 +1,5 @@
 import { getGroupMetadata, isSenderAdmin, isBotAdmin, extractRawId } from '../../lib/utils.js';
+import { getPrefix } from '../../lib/config.js';
 
 export default {
     command: 'dkick',
@@ -10,6 +11,7 @@ export default {
 
     async execute(sock, m, args, ctx) {
         const jid = m.key.remoteJid;
+        const prefix = getPrefix();
 
         // 1. Must be a group
         if (!jid.endsWith('@g.us')) {
@@ -28,7 +30,7 @@ export default {
         }
 
         if (!targetJid) {
-            return ctx.reply(`🥾 *Delete & Kick*\n\nUsage: \`${ctx.prefix}dkick @user\`\nOr reply to their message with \`${ctx.prefix}dkick\``);
+            return ctx.reply(`🥾 *Delete & Kick*\n\nUsage: \`${prefix}dkick @user\`\nOr reply to their message with \`${prefix}dkick\``);
         }
 
         const targetId = extractRawId(targetJid);
@@ -76,7 +78,7 @@ export default {
             }
 
             // 8. Kick the user
-            await sock.groupParticipantsUpdate(jid, [targetParticipant.id || targetJid], 'remove');
+            await sock.groupParticipantsUpdate(jid, [targetParticipant?.id || targetJid], 'remove');
 
         } catch (err) {
             console.error('[dkick] Error:', err);
