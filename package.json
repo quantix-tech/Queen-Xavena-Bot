@@ -25,6 +25,7 @@
     "@lurepos/apkpure": "^0.6.0",
     "@nirewen/apkcombo-downloader": "^1.0.3",
     "@vitalets/google-translate-api": "^9.2.0",
+    "@vicociv/instaloader": "^0.3.3",
     "@vreden/youtube_scraper": "^1.2.0",
     "@zanixongroup/pinterest-scraper": "^1.0.2",
     "adm-zip": "^0.5.16",
