@@ -7,7 +7,7 @@ import { getPrefix } from '../../lib/config.js';
 
 export default {
     command: 'igprofile',
-    aliases: ['igdl', 'instadl'],
+    aliases: [],
     description: 'Download all posts from an Instagram profile as a ZIP',
     category: 'Downloader',
     ownerOnly: false,
