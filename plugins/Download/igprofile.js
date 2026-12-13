@@ -1,4 +1,3 @@
-import { Instaloader } from '@vicociv/instaloader';
 import AdmZip from 'adm-zip';
 import fs from 'fs';
 import path from 'path';
@@ -8,7 +7,7 @@ import { getPrefix } from '../../lib/config.js';
 export default {
     command: 'igprofile',
     aliases: [],
-    description: 'Download all posts from an Instagram profile as a ZIP',
+    description: 'Download posts from an Instagram profile as a ZIP',
     category: 'Downloader',
     ownerOnly: false,
     usage: 'igprofile <username or url>',
@@ -16,83 +15,135 @@ export default {
     async execute(sock, m, args, ctx) {
         const prefix = getPrefix();
         let input = args.join(' ').trim();
-        
+
         if (!input) {
             return ctx.reply(`📸 *Instagram Profile Downloader*\n\nUsage: \`${prefix}igprofile <username or profile url>\``);
         }
 
-        // ─── 1. EXTRACT USERNAME FROM URL ───
+        // ─── 1. EXTRACT USERNAME ───
         if (input.includes('instagram.com/')) {
-            const parts = input.split('/');
-            const idx = parts.indexOf('instagram.com');
-            if (idx !== -1 && parts[idx + 1]) {
-                input = parts[idx + 1];
+            try {
+                const url = new URL(input.startsWith('http') ? input : `https://${input}`);
+                input = url.pathname.split('/').filter(Boolean)[0] || input;
+            } catch {
+                const parts = input.split('/');
+                const idx = parts.indexOf('instagram.com');
+                if (idx !== -1 && parts[idx + 1]) input = parts[idx + 1];
             }
         }
-        // Remove trailing slashes or query params
-        input = input.split('?')[0].replace(/\/$/, '');
+        input = input.split('?')[0].replace(/\/$/, '').replace('@', '').trim();
+
+        if (!/^[a-zA-Z0-9._]+$/.test(input)) {
+            return ctx.reply('❌ Invalid username. Example: `igprofile nasa`');
+        }
 
         await ctx.react('⏳');
 
-        const L = new Instaloader({ quiet: true }); 
         const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ig-profile-'));
+        const sessionId = process.env.INSTAGRAM_SESSIONID || process.env.IG_SESSIONID || '';
 
         try {
             // ─── 2. FETCH PROFILE ───
-            const profile = await L.getProfile(input);
-            
-            if (profile.is_private) {
+            const profileRes = await fetch(
+                `https://www.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(input)}`,
+                {
+                    headers: {
+                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+                        'X-IG-App-ID': '936619743392459',
+                        ...(sessionId ? { 'Cookie': `sessionid=${sessionId}` } : {}),
+                    },
+                }
+            );
+
+            if (profileRes.status === 404) {
+                await ctx.react('❌');
+                return ctx.reply('❌ Profile not found. Check the username.');
+            }
+
+            if (!profileRes.ok) {
+                throw new Error(`Instagram blocked request (HTTP ${profileRes.status}). Add INSTAGRAM_SESSIONID in .env and try again.`);
+            }
+
+            const profileJson = await profileRes.json();
+            const user = profileJson?.data?.user;
+
+            if (!user) throw new Error('Could not read profile data. Instagram may have changed its API.');
+
+            if (user.is_private) {
                 await ctx.react('🔒');
                 return ctx.reply('🔒 This profile is private. I cannot download posts from private accounts.');
             }
 
-            await ctx.reply(`📸 *Downloading posts from @${profile.username}...*\n\n_This may take a while. I am downloading up to 50 posts to keep the file size manageable._`);
+            const username = user.username;
+            const edges = user.edge_owner_to_timeline_media?.edges || [];
 
-            // ─── 3. DOWNLOAD POSTS ───
-            const maxPosts = 50; // Limit to 50 to avoid gigantic ZIP files
+            if (edges.length === 0) {
+                throw new Error('No posts found. Profile might be empty.');
+            }
+
+            await ctx.reply(`📸 *Downloading posts from @${username}...*\n\n_Found ${edges.length} posts. Downloading up to 20 to keep file size manageable._`);
+
+            // ─── 3. DOWNLOAD POSTS (max 20) ───
+            const maxPosts = 20;
             let downloaded = 0;
-            
-            for await (const post of profile.getPosts()) {
-                if (downloaded >= maxPosts) break;
-                
+
+            for (const edge of edges.slice(0, maxPosts)) {
+                const node = edge.node;
                 try {
-                    await L.downloadPost(post, tmpDir);
+                    // carousel = take first item, video = video_url, image = display_url
+                    let mediaUrl = node.video_url || node.display_url;
+                    let ext = node.is_video ? 'mp4' : 'jpg';
+
+                    if (node.edge_sidecar_to_children?.edges?.length) {
+                        const first = node.edge_sidecar_to_children.edges[0].node;
+                        mediaUrl = first.video_url || first.display_url;
+                        ext = first.is_video ? 'mp4' : 'jpg';
+                    }
+
+                    if (!mediaUrl) continue;
+
+                    const res = await fetch(mediaUrl, {
+                        headers: { 'User-Agent': 'Mozilla/5.0' }
+                    });
+                    if (!res.ok) continue;
+
+                    const buf = Buffer.from(await res.arrayBuffer());
+                    const safeName = `${downloaded + 1}_${node.shortcode}.${ext}`;
+                    fs.writeFileSync(path.join(tmpDir, safeName), buf);
                     downloaded++;
-                    
+
                     if (downloaded % 5 === 0) {
                         await ctx.reply(`📸 *Progress:* Downloaded ${downloaded} posts...`);
                     }
                 } catch (postErr) {
-                    console.error(`[igprofile] Failed to download post ${post.shortcode}:`, postErr.message);
+                    console.error(`[igprofile] Failed ${node.shortcode}:`, postErr.message);
                 }
             }
 
             if (downloaded === 0) {
-                throw new Error('No posts could be downloaded. The profile might be empty or Instagram is blocking the request.');
+                throw new Error('No posts could be downloaded. Instagram is blocking media downloads. Try adding INSTAGRAM_SESSIONID.');
             }
 
             await ctx.reply(`✅ *Download complete!* Zipping ${downloaded} posts...`);
 
-            // ─── 4. ZIP THE FILES ───
+            // ─── 4. ZIP (recursive - this fixes empty ZIP bug) ───
             const zip = new AdmZip();
-            const files = fs.readdirSync(tmpDir);
-            
-            for (const file of files) {
-                const filePath = path.join(tmpDir, file);
-                if (fs.statSync(filePath).isFile()) {
-                    zip.addLocalFile(filePath);
-                }
-            }
+            zip.addLocalFolder(tmpDir); // adds ALL files, not just top-level
 
             const zipBuffer = zip.toBuffer();
-            const fileName = `${profile.username}_posts.zip`;
+            const fileName = `${username}_posts.zip`;
 
-            // ─── 5. SEND THE ZIP ───
+            // WhatsApp limit ~ 100MB, warn if too big
+            if (zipBuffer.length > 90 * 1024 * 1024) {
+                throw new Error(`ZIP too big (${(zipBuffer.length / 1024 / 1024).toFixed(1)} MB). Try a profile with fewer posts.`);
+            }
+
+            // ─── 5. SEND ZIP ───
             await sock.sendMessage(m.key.remoteJid, {
                 document: zipBuffer,
                 fileName: fileName,
                 mimetype: 'application/zip',
-                caption: `📸 *Instagram Profile Download*\n\n👤 *User:* @${profile.username}\n📦 *Posts Downloaded:* ${downloaded}\n📁 *Zip Size:* ${(zipBuffer.length / 1024 / 1024).toFixed(2)} MB`
+                caption: `📸 *Instagram Profile Download*\n\n👤 *User:* @${username}\n📦 *Posts Downloaded:* ${downloaded}\n📁 *Zip Size:* ${(zipBuffer.length / 1024 / 1024).toFixed(2)} MB`
             }, { quoted: m });
 
             await ctx.react('✅');
