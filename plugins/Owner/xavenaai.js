@@ -15,7 +15,7 @@ export default {
         if (action === 'on') {
             if (getNlpMode()) return ctx.reply('🧠 NLP is already *ON*.');
             setNlpMode(true);
-            return ctx.reply(`✅ *QUEEN XAVENA NLP Enabled*\n\nUsers can now run commands by mentioning my name.\nExample: "${botName} lock the group"`);
+            return ctx.reply(`✅ *QUEEN XAVENA NLP Enabled*\n\nUsers can now run commands by mentioning my name.\nExample: "xavena lock the group"`);
         }
 
         if (action === 'off') {
