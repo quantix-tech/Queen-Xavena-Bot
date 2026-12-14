@@ -1,9 +1,20 @@
-import * as wsf from 'wa-sticker-formatter';
+import { createRequire } from 'module';
 import { getBotName, getPrefix } from '../../lib/config.js';
 
-// ESM/CJS interop: wa-sticker-formatter is CommonJS, so named imports can be undefined.
-const StickerCtor = wsf.Sticker || wsf.default?.Sticker;
-const StickerTypesEnum = wsf.StickerTypes || wsf.default?.StickerTypes;
+const require = createRequire(import.meta.url);
+
+// Load wa-sticker-formatter as raw CJS — bypasses Node's named-export detection
+let wsf;
+try {
+    wsf = require('wa-sticker-formatter');
+} catch (err) {
+    console.error('[sticker] Failed to load wa-sticker-formatter:', err.message);
+    wsf = null;
+}
+
+// wa-sticker-formatter exposes: Sticker (class), createSticker, StickerTypes
+const StickerCtor = wsf?.Sticker || wsf?.default?.Sticker || wsf?.default;
+const StickerTypesEnum = wsf?.StickerTypes || wsf?.default?.StickerTypes;
 
 export default {
     command: 'sticker',
@@ -29,9 +40,16 @@ export default {
             return ctx.reply('❌ Only images and videos can be converted to stickers.');
         }
 
-        if (!StickerCtor) {
+        if (!StickerCtor || typeof StickerCtor !== 'function') {
             await ctx.react('❌');
-            return ctx.reply('❌ Sticker library failed to load (Sticker export is undefined). Try reinstalling wa-sticker-formatter.');
+            return ctx.reply(
+                `❌ *Sticker library not available*\n\n` +
+                `*Diagnostic:*\n` +
+                `▸ wsf loaded: ${!!wsf}\n` +
+                `▸ wsf keys: ${wsf ? Object.keys(wsf).join(', ') || '(none)' : 'n/a'}\n` +
+                `▸ Sticker type: ${typeof StickerCtor}\n\n` +
+                `Run on the panel:\n\`node -e "const w=require('wa-sticker-formatter');console.log(w)"\``
+            );
         }
 
         try {
@@ -41,7 +59,6 @@ export default {
             const sticker = new StickerCtor(media.buffer, {
                 pack: packName,
                 author: authorName,
-                // Docs confirm 'full' string works. StickerTypes enum may be undefined due to CJS interop.
                 type: StickerTypesEnum?.FULL || 'full',
                 quality: 70,
                 background: '#00000000'
