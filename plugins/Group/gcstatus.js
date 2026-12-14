@@ -18,7 +18,6 @@ export default {
         let text = args.join(' ');
         let media = null;
 
-        // ─── 1. DETERMINE TARGET GROUP ───
         if (args[0] && (args[0].includes('chat.whatsapp.com') || args[0].includes('@g.us'))) {
             const input = args[0];
             text = args.slice(1).join(' ');
@@ -43,7 +42,6 @@ export default {
             }
         }
 
-        // ─── 2. EXTRACT MEDIA/TEXT ───
         if (ctx.quoted) {
             media = await ctx.getMedia();
             if (!text && ctx.quoted.text) {
@@ -55,7 +53,6 @@ export default {
             return ctx.reply(`👥 *Group Status*\n\n*Usage:*\n1. In a group: \`${prefix}gcstatus <text>\`\n2. From DM: \`${prefix}gcstatus <group_link> <text>\`\n\n*Optional Ring Colors:* Add \`red\`, \`blue\`, \`pink\`, \`yellow\`, \`purple\` at the end.`);
         }
 
-        // ─── 3. PARSE COLOR ───
         let ringColorOverride = null;
         if (text) {
             const parsed = parseStatusColor(text);
@@ -66,7 +63,6 @@ export default {
         }
 
         try {
-            // ─── 4. BUILD CONTEXT & PREVIEW ───
             const contextInfo = mergeStatusContextInfo(null, ringColorOverride);
 
             let linkPreview = null;
@@ -74,29 +70,25 @@ export default {
                 const urlRegex = /(https?:\/\/[^\s]+|www\.[^\s]+|[a-zA-Z0-9-]+\.[a-zA-Z]{2,}(?:\/[^\s]*)?)/g;
                 const urls = text.match(urlRegex);
                 if (urls && urls.length > 0) {
-                    linkPreview = await buildLinkPreview(urls[0]);
+                    linkPreview = await buildLinkPreview(urls[0], sock, { forStatus: true });
                 }
             }
 
-            // ─── 5. SEND TO TARGET GROUP ───
             if (media) {
-                // Media (Image/Video/Audio) does NOT support background color
                 if (media.isImage) {
                     await sock.sendMessage(targetJid, { image: media.buffer, caption: text, groupStatus: true, contextInfo });
                 } else if (media.isVideo) {
                     await sock.sendMessage(targetJid, { video: media.buffer, caption: text, groupStatus: true, contextInfo });
                 } else if (media.isAudio) {
-                    // Audio status requires ptt: true AND backgroundColor to render on mobile
                     await sock.sendMessage(targetJid, { audio: media.buffer, mimetype: 'audio/mp4', ptt: true, groupStatus: true, contextInfo }, { backgroundColor: '#000000' });
                 } else {
                     return ctx.reply('❌ Unsupported media type.');
                 }
             } else {
-                // Text status: backgroundColor MUST be in the options object
-                const randomColor = getRandomStatusColor(); // Ensure this returns a hex string like '#0A5C36'
-                
+                const randomColor = getRandomStatusColor();
+
                 const options = {
-                    backgroundColor: randomColor // 👈 THE FIX: Passed in options, not payload
+                    backgroundColor: randomColor
                 };
 
                 const payload = { 
@@ -121,7 +113,6 @@ export default {
     }
 };
 
-// Simple helper to get a random hex color
 function getRandomStatusColor() {
     const colors = ['#0A5C36', '#0B4D71', '#4A154B', '#8B1C1C', '#34495E', '#1E1E1E', '#E53935', '#E91E8C', '#2196F3', '#F4C20D', '#9C27B0'];
     return colors[Math.floor(Math.random() * colors.length)];
