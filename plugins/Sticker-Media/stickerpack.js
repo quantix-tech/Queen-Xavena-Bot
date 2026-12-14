@@ -6,6 +6,8 @@ import path from 'path';
 import os from 'os';
 import { getPrefix } from '../../lib/config.js';
 
+const MAX_STICKERS = 60;
+
 export default {
     command: 'stickerpack',
     description: 'Search Pinterest and create a sticker pack',
@@ -22,14 +24,12 @@ export default {
             return ctx.reply(`📦 *Sticker Pack*\n\nUsage: \`${prefix}stickerpack <name>\`\nExample: \`${prefix}stickerpack rema\``);
         }
 
-        // 1. Send the single status message that will be edited
         const statusMsg = await ctx.reply(`🔍 *Searching Pinterest for:* ${query}...`);
 
         const editStatus = async (text) => {
             try {
                 await sock.sendMessage(jid, { text, edit: statusMsg.key });
             } catch (e) {
-                // If edit fails, fallback to a normal reply (should rarely happen)
                 await ctx.reply(text);
             }
         };
@@ -38,17 +38,14 @@ export default {
         fs.mkdirSync(tempDir, { recursive: true });
 
         try {
-            // 2. Search Pinterest
-            const searchResult = await search(query, { limit: 30 });
+            const searchResult = await search(query, { limit: MAX_STICKERS });
             const pins = searchResult.pins;
 
             if (!pins || pins.length === 0) {
                 throw new Error('No Pinterest images found.');
             }
 
-            const imagesToProcess = pins.slice(0, 30);
-
-            // 3. Edit status to processing
+            const imagesToProcess = pins.slice(0, MAX_STICKERS);
             await editStatus(`⏳ *Processing ${imagesToProcess.length} images...*`);
 
             const stickerPaths = [];
@@ -71,6 +68,10 @@ export default {
                     fs.writeFileSync(filePath, webpBuffer);
                     stickerPaths.push(filePath);
 
+                    // Progress edit every 10 stickers so the user sees it's alive
+                    if ((i + 1) % 10 === 0 && (i + 1) < imagesToProcess.length) {
+                        await editStatus(`⏳ *Processing images...* ${i + 1}/${imagesToProcess.length}\n\n_${stickerPaths.length} stickers ready so far._`);
+                    }
                 } catch (err) {
                     console.error(`Failed to process image ${i}:`, err.message);
                 }
@@ -80,10 +81,8 @@ export default {
                 throw new Error('Could not process any images into stickers.');
             }
 
-            // 4. Edit status to sending
             await editStatus(`📦 *Sending Sticker Pack with ${stickerPaths.length} stickers...*`);
 
-            // 5. Send the sticker pack as a new message
             const coverPath = stickerPaths[0];
             const stickersArray = stickerPaths.map(p => ({ data: { url: p } }));
 
@@ -95,14 +94,12 @@ export default {
                 description: `Pack of ${stickerPaths.length} stickers for "${query}"`
             }, { quoted: m });
 
-            // 6. Optionally edit status to "done" (or leave it as "Sending...")
             await editStatus(`✅ *Sticker pack sent!* (${stickerPaths.length} stickers)`);
 
         } catch (err) {
             console.error('Stickerpack error:', err);
             await editStatus(`❌ *Failed to create sticker pack.*\n_Error: ${err.message}_`);
         } finally {
-            // Clean up temporary files
             try {
                 fs.rmSync(tempDir, { recursive: true, force: true });
             } catch (e) {}
