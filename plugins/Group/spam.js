@@ -39,7 +39,7 @@ export default {
         try {
             const groups = await sock.groupFetchAllParticipating();
             groupIds = Object.keys(groups);
-            
+
             for (const id of groupIds) {
                 groupNames[id] = groups[id]?.subject || id.split('@')[0];
             }
@@ -60,16 +60,16 @@ export default {
             `⏳ Starting Round 1/${totalRounds}...`
         );
 
-        // 3. Build Link Preview
+        // 3. Build Link Preview (FIXED: same regex as gcstatus, no sock)
         let linkPreview = null;
         if (text) {
-            const urlRegex = /(https?:\/\/[^\s]+)/g;
+            const urlRegex = /(https?:\/\/[^\s]+|www\.[^\s]+|[a-zA-Z0-9-]+\.[a-zA-Z]{2,}(?:\/[^\s]*)?)/g;
             const urls = text.match(urlRegex);
             if (urls && urls.length > 0) {
                 try {
-                    linkPreview = await buildLinkPreview(urls[0], sock);
+                    linkPreview = await buildLinkPreview(urls[0]);  // 👈 No sock
                 } catch (e) {
-                    console.log('[spam] Link preview failed, continuing without it');
+                    console.log('[spam] Link preview failed, continuing without it:', e.message);
                 }
             }
         }
@@ -102,7 +102,7 @@ async function processSpam(sock, statusMsg, groupIds, groupNames, text, media, r
             const groupId = groupIds[i];
             try {
                 const contextInfo = mergeStatusContextInfo(null, ringColorOverride);
-                
+
                 if (media && media.isImage) {
                     await sock.sendMessage(groupId, { image: media.buffer, caption: text || '', groupStatus: true, contextInfo });
                 } else if (media && media.isVideo) {
@@ -114,14 +114,14 @@ async function processSpam(sock, statusMsg, groupIds, groupNames, text, media, r
                     const options = { backgroundColor: randomColor };
                     const payload = { text: text, groupStatus: true, contextInfo };
                     if (linkPreview) payload.linkPreview = linkPreview;
-                    
+
                     await sock.sendMessage(groupId, payload, options);
                 }
                 totalSuccess++;
             } catch (err) {
                 totalFailed++;
                 const gName = groupNames[groupId] || groupId.split('@')[0];
-                
+
                 if (!failedGroups.includes(gName)) {
                     failedGroups.push(gName);
                 }
@@ -130,7 +130,7 @@ async function processSpam(sock, statusMsg, groupIds, groupNames, text, media, r
 
             // 4 to 7 second delay per group
             if (i < groupIds.length - 1) {
-                const delay = Math.floor(Math.random() * 3000) + 4000; 
+                const delay = Math.floor(Math.random() * 3000) + 4000;
                 await new Promise(r => setTimeout(r, delay));
             }
         }
@@ -145,7 +145,7 @@ async function processSpam(sock, statusMsg, groupIds, groupNames, text, media, r
                     edit: statusMsg.key
                 });
             } catch (e) {}
-            
+
             await new Promise(r => setTimeout(r, 30000));
         }
     }
@@ -161,7 +161,7 @@ async function processSpam(sock, statusMsg, groupIds, groupNames, text, media, r
         report += `\n\n❌ *Groups with Failures:*\n`;
         const displayLimit = 30;
         const displayFails = failedGroups.slice(0, displayLimit);
-        
+
         displayFails.forEach((name, index) => {
             report += `${index + 1}. ${name}\n`;
         });
@@ -172,7 +172,7 @@ async function processSpam(sock, statusMsg, groupIds, groupNames, text, media, r
     }
 
     try {
-        // 👇 Sent WITHOUT the edit property, creating a new message
+        // Sent WITHOUT edit property, creating a new message
         await sock.sendMessage(jid, { text: report });
     } catch (e) {
         console.error('[spam] Failed to send final report:', e.message);
