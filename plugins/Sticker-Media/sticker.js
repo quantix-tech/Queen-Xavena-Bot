@@ -1,20 +1,5 @@
-import { createRequire } from 'module';
+import { Sticker, StickerTypes } from 'wa-sticker-formatter';
 import { getBotName, getPrefix } from '../../lib/config.js';
-
-const require = createRequire(import.meta.url);
-
-// Load wa-sticker-formatter as raw CJS — bypasses Node's named-export detection
-let wsf;
-try {
-    wsf = require('wa-sticker-formatter');
-} catch (err) {
-    console.error('[sticker] Failed to load wa-sticker-formatter:', err.message);
-    wsf = null;
-}
-
-// wa-sticker-formatter exposes: Sticker (class), createSticker, StickerTypes
-const StickerCtor = wsf?.Sticker || wsf?.default?.Sticker || wsf?.default;
-const StickerTypesEnum = wsf?.StickerTypes || wsf?.default?.StickerTypes;
 
 export default {
     command: 'sticker',
@@ -22,7 +7,7 @@ export default {
     description: 'Convert an image or video to a sticker',
     category: 'Sticker',
     ownerOnly: false,
-    usage: 'sticker (reply to media)',
+    usage: 'sticker (reply to media)', // <-- No hardcoded prefix
 
     async execute(sock, m, args, ctx) {
         await ctx.react('⏳');
@@ -40,26 +25,14 @@ export default {
             return ctx.reply('❌ Only images and videos can be converted to stickers.');
         }
 
-        if (!StickerCtor || typeof StickerCtor !== 'function') {
-            await ctx.react('❌');
-            return ctx.reply(
-                `❌ *Sticker library not available*\n\n` +
-                `*Diagnostic:*\n` +
-                `▸ wsf loaded: ${!!wsf}\n` +
-                `▸ wsf keys: ${wsf ? Object.keys(wsf).join(', ') || '(none)' : 'n/a'}\n` +
-                `▸ Sticker type: ${typeof StickerCtor}\n\n` +
-                `Run on the panel:\n\`node -e "const w=require('wa-sticker-formatter');console.log(w)"\``
-            );
-        }
-
         try {
             const packName = getBotName();
             const authorName = 'Lord Xaven';
 
-            const sticker = new StickerCtor(media.buffer, {
+            const sticker = new Sticker(media.buffer, {
                 pack: packName,
                 author: authorName,
-                type: StickerTypesEnum?.FULL || 'full',
+                type: StickerTypes.FULL,
                 quality: 70,
                 background: '#00000000'
             });
@@ -75,3 +48,5 @@ export default {
         }
     }
 };
+
+Is it panel problem or code?
