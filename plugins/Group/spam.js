@@ -33,7 +33,6 @@ export default {
             }
         }
 
-        // 1. Fetch groups
         let groupIds = [];
         let groupNames = {};
         try {
@@ -51,7 +50,6 @@ export default {
             return ctx.reply('❌ The bot is not in any groups.');
         }
 
-        // 2. Send initial message and save its key for editing later
         const totalRounds = 3;
         const initialMsg = await ctx.reply(
             `🔁 *Spam Broadcast Initiated*\n\n` +
@@ -60,26 +58,23 @@ export default {
             `⏳ Starting Round 1/${totalRounds}...`
         );
 
-        // 3. Build Link Preview (FIXED: same regex as gcstatus, no sock)
         let linkPreview = null;
         if (text) {
             const urlRegex = /(https?:\/\/[^\s]+|www\.[^\s]+|[a-zA-Z0-9-]+\.[a-zA-Z]{2,}(?:\/[^\s]*)?)/g;
             const urls = text.match(urlRegex);
             if (urls && urls.length > 0) {
                 try {
-                    linkPreview = await buildLinkPreview(urls[0]);  // 👈 No sock
+                    linkPreview = await buildLinkPreview(urls[0], sock, { forStatus: true });
                 } catch (e) {
                     console.log('[spam] Link preview failed, continuing without it:', e.message);
                 }
             }
         }
 
-        // 4. Run the background loop
         processSpam(sock, initialMsg, groupIds, groupNames, text, media, ringColorOverride, linkPreview, totalRounds);
     }
 };
 
-// ─── BACKGROUND WORKER ───
 async function processSpam(sock, statusMsg, groupIds, groupNames, text, media, ringColorOverride, linkPreview, rounds) {
     const jid = statusMsg.key.remoteJid;
     let totalSuccess = 0;
@@ -87,7 +82,6 @@ async function processSpam(sock, statusMsg, groupIds, groupNames, text, media, r
     const failedGroups = [];
 
     for (let round = 1; round <= rounds; round++) {
-        // Edit the status message for the new round
         try {
             await sock.sendMessage(jid, {
                 text: `🔁 *Spam Broadcast in Progress*\n\n` +
@@ -128,14 +122,12 @@ async function processSpam(sock, statusMsg, groupIds, groupNames, text, media, r
                 console.error(`[spam] Round ${round} failed for ${gName}:`, err.message);
             }
 
-            // 4 to 7 second delay per group
             if (i < groupIds.length - 1) {
                 const delay = Math.floor(Math.random() * 3000) + 4000;
                 await new Promise(r => setTimeout(r, delay));
             }
         }
 
-        // 30-Second Cooldown between rounds
         if (round < rounds) {
             try {
                 await sock.sendMessage(jid, {
@@ -150,7 +142,6 @@ async function processSpam(sock, statusMsg, groupIds, groupNames, text, media, r
         }
     }
 
-    // ─── FINAL REPORT (Sent as a NEW message) ───
     let report = `✅ *Spam Broadcast Complete!*\n\n`;
     report += `*Rounds:* ${rounds}\n`;
     report += `*Total Sent:* ${totalSuccess}\n`;
@@ -172,7 +163,6 @@ async function processSpam(sock, statusMsg, groupIds, groupNames, text, media, r
     }
 
     try {
-        // Sent WITHOUT edit property, creating a new message
         await sock.sendMessage(jid, { text: report });
     } catch (e) {
         console.error('[spam] Failed to send final report:', e.message);
