@@ -1,5 +1,9 @@
-import { Sticker, StickerTypes } from 'wa-sticker-formatter';
+import * as wsf from 'wa-sticker-formatter';
 import { getBotName, getPrefix } from '../../lib/config.js';
+
+// ESM/CJS interop: wa-sticker-formatter is CommonJS, so named imports can be undefined.
+const StickerCtor = wsf.Sticker || wsf.default?.Sticker;
+const StickerTypesEnum = wsf.StickerTypes || wsf.default?.StickerTypes;
 
 export default {
     command: 'sticker',
@@ -7,13 +11,13 @@ export default {
     description: 'Convert an image or video to a sticker',
     category: 'Sticker',
     ownerOnly: false,
-    usage: 'sticker (reply to media)', // <-- No hardcoded prefix
+    usage: 'sticker (reply to media)',
 
     async execute(sock, m, args, ctx) {
         await ctx.react('⏳');
 
         const media = await ctx.getMedia();
-        
+
         if (!media) {
             await ctx.react('❌');
             const prefix = getPrefix();
@@ -25,14 +29,20 @@ export default {
             return ctx.reply('❌ Only images and videos can be converted to stickers.');
         }
 
+        if (!StickerCtor) {
+            await ctx.react('❌');
+            return ctx.reply('❌ Sticker library failed to load (Sticker export is undefined). Try reinstalling wa-sticker-formatter.');
+        }
+
         try {
             const packName = getBotName();
             const authorName = 'Lord Xaven';
 
-            const sticker = new Sticker(media.buffer, {
+            const sticker = new StickerCtor(media.buffer, {
                 pack: packName,
                 author: authorName,
-                type: StickerTypes.FULL,
+                // Docs confirm 'full' string works. StickerTypes enum may be undefined due to CJS interop.
+                type: StickerTypesEnum?.FULL || 'full',
                 quality: 70,
                 background: '#00000000'
             });
