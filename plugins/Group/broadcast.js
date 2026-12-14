@@ -33,7 +33,6 @@ export default {
             }
         }
 
-        // 1. Fetch groups
         let groupIds = [];
         let groupNames = {};
         try {
@@ -51,29 +50,25 @@ export default {
             return ctx.reply('❌ The bot is not in any groups.');
         }
 
-        // 2. Reply immediately (Non-blocking)
         await ctx.reply(`🚀 *Broadcast Initiated*\n\nSending status to *${groupIds.length}* groups in the background.\n\n_Estimated time: ~${Math.ceil((groupIds.length * 5.5) / 60)} minutes. You will get a final report when done._`);
 
-        // 3. Build Link Preview (FIXED: same regex as gcstatus, no sock)
         let linkPreview = null;
         if (text) {
             const urlRegex = /(https?:\/\/[^\s]+|www\.[^\s]+|[a-zA-Z0-9-]+\.[a-zA-Z]{2,}(?:\/[^\s]*)?)/g;
             const urls = text.match(urlRegex);
             if (urls && urls.length > 0) {
                 try {
-                    linkPreview = await buildLinkPreview(urls[0]);  // 👈 No sock arg
+                    linkPreview = await buildLinkPreview(urls[0], sock, { forStatus: true });
                 } catch (e) {
                     console.log('[broadcast] Link preview failed, continuing without it:', e.message);
                 }
             }
         }
 
-        // 4. Run the background loop
         processBroadcast(sock, m.key.remoteJid, groupIds, groupNames, text, media, ringColorOverride, linkPreview);
     }
 };
 
-// ─── BACKGROUND WORKER ───
 async function processBroadcast(sock, logJid, groupIds, groupNames, text, media, ringColorOverride, linkPreview) {
     let success = 0;
     let failed = 0;
@@ -112,7 +107,6 @@ async function processBroadcast(sock, logJid, groupIds, groupNames, text, media,
         }
     }
 
-    // ─── FINAL REPORT ───
     let report = `✅ *Broadcast Complete!*\n\n`;
     report += `*Success:* ${success}\n`;
     report += `*Failed:* ${failed}\n`;
