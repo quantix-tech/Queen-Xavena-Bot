@@ -39,7 +39,7 @@ export default {
         try {
             const groups = await sock.groupFetchAllParticipating();
             groupIds = Object.keys(groups);
-            
+
             for (const id of groupIds) {
                 groupNames[id] = groups[id]?.subject || id.split('@')[0];
             }
@@ -54,16 +54,16 @@ export default {
         // 2. Reply immediately (Non-blocking)
         await ctx.reply(`🚀 *Broadcast Initiated*\n\nSending status to *${groupIds.length}* groups in the background.\n\n_Estimated time: ~${Math.ceil((groupIds.length * 5.5) / 60)} minutes. You will get a final report when done._`);
 
-        // 3. Build Link Preview
+        // 3. Build Link Preview (FIXED: same regex as gcstatus, no sock)
         let linkPreview = null;
         if (text) {
-            const urlRegex = /(https?:\/\/[^\s]+)/g;
+            const urlRegex = /(https?:\/\/[^\s]+|www\.[^\s]+|[a-zA-Z0-9-]+\.[a-zA-Z]{2,}(?:\/[^\s]*)?)/g;
             const urls = text.match(urlRegex);
             if (urls && urls.length > 0) {
                 try {
-                    linkPreview = await buildLinkPreview(urls[0], sock);
+                    linkPreview = await buildLinkPreview(urls[0]);  // 👈 No sock arg
                 } catch (e) {
-                    console.log('[broadcast] Link preview failed, continuing without it');
+                    console.log('[broadcast] Link preview failed, continuing without it:', e.message);
                 }
             }
         }
@@ -83,7 +83,7 @@ async function processBroadcast(sock, logJid, groupIds, groupNames, text, media,
         const groupId = groupIds[i];
         try {
             const contextInfo = mergeStatusContextInfo(null, ringColorOverride);
-            
+
             if (media && media.isImage) {
                 await sock.sendMessage(groupId, { image: media.buffer, caption: text || '', groupStatus: true, contextInfo });
             } else if (media && media.isVideo) {
@@ -95,7 +95,7 @@ async function processBroadcast(sock, logJid, groupIds, groupNames, text, media,
                 const options = { backgroundColor: randomColor };
                 const payload = { text: text, groupStatus: true, contextInfo };
                 if (linkPreview) payload.linkPreview = linkPreview;
-                
+
                 await sock.sendMessage(groupId, payload, options);
             }
             success++;
@@ -106,7 +106,6 @@ async function processBroadcast(sock, logJid, groupIds, groupNames, text, media,
             console.error(`[broadcast] Failed for ${gName} (${groupId}):`, err.message);
         }
 
-        // 👇 UPDATED DELAY: 4 to 7 seconds
         if (i < groupIds.length - 1) {
             const delay = Math.floor(Math.random() * 3000) + 4000; 
             await new Promise(r => setTimeout(r, delay));
@@ -123,7 +122,7 @@ async function processBroadcast(sock, logJid, groupIds, groupNames, text, media,
         report += `\n\n❌ *Failed Groups:*\n`;
         const displayLimit = 30;
         const displayFails = failedGroups.slice(0, displayLimit);
-        
+
         displayFails.forEach((name, index) => {
             report += `${index + 1}. ${name}\n`;
         });
