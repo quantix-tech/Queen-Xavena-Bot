@@ -4,7 +4,7 @@ export default {
     command: 'tts',
     aliases: ['say'],
     description: 'Convert text to speech',
-    category: 'Tools',
+    category: 'Voice',
     ownerOnly: false,
     usage: 'tts <text>',
 
@@ -59,7 +59,7 @@ export default {
             await sock.sendMessage(m.key.remoteJid, {
                 audio: audioBuffer,
                 mimetype: 'audio/mp4', 
-                ptt: false
+                ptt: true
             }, { quoted: m });
 
         } catch (error) {
