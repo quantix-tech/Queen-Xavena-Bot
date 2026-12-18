@@ -194,7 +194,7 @@ async function handleConnectionUpdate(update) {
             setTimeout(async () => {
                 try {
                     await sock.sendMessage(targetJid, {
-                        text: '✅ *Update Successful!*\n\nThe bot has restarted with the latest code.\nAll systems are operational.'
+                        text: '✅ *Restart Successful!*\n\nThe bot has restarted with the latest code.\nAll systems are operational.'
                     });
                     console.log(`[update] Success message sent to ${targetJid}`);
                     
